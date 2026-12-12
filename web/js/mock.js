@@ -1,0 +1,134 @@
+// Demo mode (open the app with ?mock=1). Fake data kept in this browser only,
+// so you can try every screen without connecting to your Sheet.
+
+const KEY = 'et.mockdb';
+const p2 = (n) => String(n).padStart(2, '0');
+
+function isoDaysAgo(days, hh, mm) {
+  const d = new Date(Date.now() + 8 * 3600e3 - days * 86400e3);
+  return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}T${p2(hh)}:${p2(mm)}:00+08:00`;
+}
+
+function seed() {
+  const categories = [
+    ['Food', 'expense', '#F97316', 250], ['Transport', 'expense', '#3B82F6', 80], ['Groceries', 'expense', '#22C55E', ''],
+    ['Shopping', 'expense', '#EC4899', 100], ['Entertainment', 'expense', '#A855F7', ''], ['Subscriptions', 'expense', '#6366F1', 20],
+    ['Travel', 'expense', '#14B8A6', ''], ['Tuition income', 'income', '#16A34A', ''], ['Allowance and transfers', 'income', '#0EA5E9', ''],
+    ['Friends and splits', 'both', '#F59E0B', ''], ['Other', 'both', '#6B7280', ''],
+  ].map(([name, type, colour, budget]) => ({ name, type, colour, budget }));
+  let n = 0;
+  const tx = (days, hh, mm, amount, direction, counterparty, category, source, extra = {}) => ({
+    id: `tx_demo${++n}`, datetime: isoDaysAgo(days, hh, mm), amount, currency: 'SGD', direction, counterparty, category, source,
+    account_last4: '0000', ref: '', dedupe_key: '', notes: '', user_edited: false, deleted: false, created_at: '', updated_at: '',
+    amount_sgd: amount, dup_of: '', ...extra,
+  });
+  const transactions = [
+    tx(0, 12, 41, 4.5, 'out', 'KOPI CORNER', 'Food', 'dbs_nets'),
+    tx(0, 8, 5, 1.99, 'out', 'SBS TRANSIT', 'Transport', 'apple_pay'),
+    tx(1, 19, 30, 23.4, 'out', 'FAIRPRICE FINEST', 'Groceries', 'apple_pay'),
+    tx(1, 13, 2, 12.9, 'out', 'A&W RESTAURANT', 'Food', 'manual'),
+    tx(1, 13, 5, 12.9, 'out', 'A&W', '', 'apple_pay', { dup_of: 'tx_demo4' }),
+    tx(2, 16, 1, 120, 'in', 'TUITION PARENT', 'Tuition income', 'dbs_paynow_in'),
+    tx(2, 20, 6, 19.2, 'out', 'JOHN TAN', '', 'dbs_paynow_out'),
+    tx(3, 2, 54, 0.3, 'out', 'PRINT HUB', '', 'dbs_nets'),
+    tx(4, 11, 0, 1200, 'out', 'LAWSON', 'Travel', 'apple_pay', { currency: 'JPY', amount_sgd: 10.68, notes: 'Card: YouTrip' }),
+    tx(5, 21, 15, 15.98, 'out', 'SPOTIFY', 'Subscriptions', 'manual'),
+    tx(6, 9, 0, 300, 'in', 'MUM', 'Allowance and transfers', 'dbs_paynow_in'),
+    tx(8, 18, 45, 59.9, 'out', 'UNIQLO', 'Shopping', 'apple_pay'),
+    tx(33, 12, 0, 6.2, 'out', 'CHICKEN RICE', 'Food', 'manual'),
+    tx(34, 18, 0, 45, 'out', 'GOLDEN VILLAGE', 'Entertainment', 'apple_pay'),
+    tx(36, 9, 0, 300, 'in', 'MUM', 'Allowance and transfers', 'dbs_paynow_in'),
+  ];
+  return {
+    transactions,
+    categories,
+    rules: [{ pattern: 'KOPI CORNER', category: 'Food' }, { pattern: 'SBS TRANSIT', category: 'Transport' }],
+    config: { monthly_allowance: 600, allowance_reset_day: 1, last_ingest_at: isoDaysAgo(0, 12, 45) },
+  };
+}
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { return seed(); }
+}
+function save(db) { localStorage.setItem(KEY, JSON.stringify(db)); }
+const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\b(PTE|LTD|SG|SINGAPORE)\b/g, '').replace(/\s+/g, ' ').trim();
+
+export async function mockApi(action, p) {
+  await new Promise((r) => setTimeout(r, 250));
+  const db = load();
+  const find = (id) => db.transactions.find((t) => t.id === id) || fail('Not found');
+  const now = isoDaysAgo(0, new Date().getHours(), new Date().getMinutes());
+  let out = {};
+  switch (action) {
+    case 'ping': out = { time: now }; break;
+    case 'bootstrap':
+      out = { transactions: db.transactions.filter((t) => !t.deleted).sort((a, b) => (a.datetime < b.datetime ? 1 : -1)), categories: db.categories, rules: db.rules, config: db.config, serverTime: now };
+      break;
+    case 'add': {
+      const t = { id: `tx_m${Date.now()}`, currency: 'SGD', category: '', notes: '', source: 'manual', user_edited: true, deleted: false, dup_of: '', ...p.tx };
+      t.amount = Math.abs(Number(t.amount));
+      t.amount_sgd = t.currency === 'SGD' ? t.amount : '';
+      db.transactions.push(t);
+      out = { tx: t, rule: remember(db, p, t) };
+      break;
+    }
+    case 'update': {
+      const t = find(p.id);
+      Object.assign(t, p.patch, { user_edited: true });
+      t.amount = Math.abs(Number(t.amount));
+      if (t.currency === 'SGD') t.amount_sgd = t.amount;
+      out = { tx: t, rule: remember(db, p, t) };
+      break;
+    }
+    case 'delete': case 'undelete': out = { tx: Object.assign(find(p.id), { deleted: action === 'delete' }) }; break;
+    case 'resolveDuplicate': {
+      const t = find(p.id);
+      const other = db.transactions.find((x) => x.id === t.dup_of);
+      if (p.keep === 'both' || !other) t.dup_of = '';
+      else if (p.keep === 'other') { t.deleted = true; t.dup_of = ''; }
+      else { other.deleted = true; t.dup_of = ''; if (!t.category) t.category = other.category; }
+      break;
+    }
+    case 'saveCategory': {
+      const existing = db.categories.find((c) => c.name === (p.oldName || p.name));
+      const vals = { name: p.name, type: p.type, colour: p.colour, budget: p.budget === '' ? '' : Number(p.budget) };
+      if (existing) {
+        if (p.oldName && p.oldName !== p.name) db.transactions.forEach((t) => { if (t.category === p.oldName) t.category = p.name; });
+        Object.assign(existing, vals);
+      } else db.categories.push(vals);
+      out = { categories: db.categories };
+      break;
+    }
+    case 'deleteCategory':
+      db.transactions.forEach((t) => { if (t.category === p.name) t.category = p.reassignTo || ''; });
+      db.categories = db.categories.filter((c) => c.name !== p.name);
+      db.rules = db.rules.filter((r) => r.category !== p.name);
+      out = { categories: db.categories, rules: db.rules };
+      break;
+    case 'saveRule': saveRule(db, p.pattern, p.category); out = { rules: db.rules }; break;
+    case 'deleteRule': db.rules = db.rules.filter((r) => r.pattern !== p.pattern); out = { rules: db.rules }; break;
+    case 'setConfig': db.config[p.key] = Number(p.value); out = { key: p.key, value: Number(p.value) }; break;
+    default: fail('unknown_action');
+  }
+  save(db);
+  return { ok: true, ...out };
+}
+
+function saveRule(db, pattern, category) {
+  const key = norm(pattern);
+  const existing = db.rules.find((r) => norm(r.pattern) === key);
+  if (existing) existing.category = category; else db.rules.push({ pattern: key || pattern, category });
+  let applied = 0;
+  db.transactions.forEach((t) => { if (!t.category && !t.deleted && norm(t.counterparty).includes(key)) { t.category = category; applied++; } });
+  return applied;
+}
+
+function remember(db, p, t) {
+  if (!p.rememberCategory || !t.counterparty || !t.category) return null;
+  const pattern = norm(t.counterparty);
+  return { pattern, category: t.category, applied: saveRule(db, pattern, t.category) };
+}
+
+function fail(msg) { throw new Error(msg); }
+
+export function resetMockData() { localStorage.removeItem(KEY); }

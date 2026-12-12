@@ -1,0 +1,11 @@
+From: DBS Bank <ibanking.alert@dbs.com>
+Subject: digibank Alert - Successful NETS Scan & Pay
+Received: 2026-12-12T13:05:00+08:00
+---
+<html><body><table><tr><td>Transaction Ref: 777888999000111</td></tr>
+<tr><td><p>Dear Customer,</p><p>Your NETS Scan &amp; Pay transaction on 12 Dec 13:04 SGT was successful.</p></td></tr>
+<tr><td>Date &amp; Time:</td><td>12 Dec 13:04 SGT</td></tr>
+<tr><td>Amount:</td><td>S$12.90</td></tr>
+<tr><td>From:</td><td>DBS/POSB Account ending 2468</td></tr>
+<tr><td>To:</td><td>A&amp;W RESTAURANT</td></tr>
+</table><p>Please do not reply to this email.</p></body></html>

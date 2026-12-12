@@ -1,0 +1,9 @@
+From: ibanking.alert@dbs.com
+Subject: iBanking Alerts
+Received: 2027-01-01T00:01:00+08:00
+---
+Dear Customer, We refer to your PAYNOW dated 31 Dec. We are pleased to confirm that the transaction was completed.
+Date & Time: 31 Dec 23:58 (SGT)
+Amount: SGD 45.00
+From: DBS/POSB Account ending 1111
+To: JOHN TAN (MOBILE ending 9876)

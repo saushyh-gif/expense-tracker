@@ -1,0 +1,5 @@
+From: DBS Bank <ibanking.alert@dbs.com>
+Subject: iBanking Alerts
+Received: 2026-12-02T07:00:00+08:00
+---
+Dear Customer, Your eStatement for DBS/POSB Account ending 0000 is now available. Log in to digibank to view your eDocuments. Amount: not applicable.

@@ -1,0 +1,170 @@
+/**
+ * Transactions.js
+ * Business rules shared by email ingestion, the API and the Sheet edit trigger.
+ */
+
+/**
+ * Builds a complete new transaction from partial input and appends it.
+ * ctx (optional, for batch use): { table, rules, fx, config, byKey }
+ * Returns { status: 'added' | 'duplicate', tx }.
+ */
+function insertTransaction_(input, ctx) {
+  ctx = ctx || {};
+  var table = ctx.table || readTable(TABS.tx);
+  var rules = ctx.rules || readRules();
+  var fx = ctx.fx || readFxRates();
+  var cfg = ctx.config || readConfig();
+  var now = nowSgtIso();
+
+  var tx = {
+    id: newId_(),
+    datetime: toSgtIso(input.datetime) || now,
+    amount: Math.abs(Number(input.amount)),
+    currency: String(input.currency || 'SGD').toUpperCase(),
+    direction: input.direction === 'in' ? 'in' : 'out',
+    counterparty: String(input.counterparty || '').trim(),
+    category: input.category || '',
+    source: input.source || 'manual',
+    account_last4: input.account_last4 || '',
+    ref: input.ref || '',
+    notes: input.notes || '',
+    user_edited: input.user_edited === true,
+    deleted: false,
+    created_at: now,
+    updated_at: now,
+    amount_sgd: '',
+    dup_of: '',
+  };
+  if (!(tx.amount > 0)) throw new Error('Amount must be a positive number');
+  tx.dedupe_key = input.dedupe_key || (tx.source === 'manual' ? 'manual:' + tx.id : dedupeKey(tx));
+
+  if (findRowByKey_(table, ctx, tx.dedupe_key)) return { status: 'duplicate', tx: null };
+
+  if (!tx.category) tx.category = matchCategory(tx.counterparty, rules);
+  tx.amount_sgd = sgdAmountFor_(tx, input.amount_sgd, fx);
+  if (input.checkDuplicates !== false) {
+    tx.dup_of = findLikelyDuplicate(tx, table.rows, { windowMinutes: Number(cfg.dup_window_minutes) || 10 });
+  }
+
+  appendObject(table, tx);
+  if (ctx.byKey) ctx.byKey[tx.dedupe_key] = tx;
+  return { status: 'added', tx: tx };
+}
+
+function findRowByKey_(table, ctx, key) {
+  if (ctx.byKey) return ctx.byKey[key] || null;
+  return findRow(table, 'dedupe_key', key);
+}
+
+function indexByKey_(table) {
+  var byKey = {};
+  table.rows.forEach(function (r) { if (r.dedupe_key) byKey[r.dedupe_key] = r; });
+  return byKey;
+}
+
+function sgdAmountFor_(tx, explicitSgd, fx) {
+  if (tx.currency === 'SGD') return tx.amount;
+  var given = Number(explicitSgd);
+  if (explicitSgd !== undefined && explicitSgd !== '' && explicitSgd !== null && isFinite(given) && given > 0) return Math.round(given * 100) / 100;
+  var rate = fx && fx[tx.currency];
+  return rate ? Math.round(tx.amount * rate * 100) / 100 : '';
+}
+
+/**
+ * Fixes for a row typed by hand in the Sheet: id, timestamps, defaults, positive amount,
+ * SGD amount. Returns a patch object (empty when nothing to fix).
+ */
+function rowFixes_(row, now) {
+  var patch = {};
+  var hasData = (row.amount !== '' && row.amount !== undefined) || (row.counterparty || '') !== '';
+  if (!hasData) return patch;
+  var isNew = !row.id;
+  if (isNew) {
+    patch.id = newId_();
+    patch.created_at = now;
+    patch.dedupe_key = 'manual:' + patch.id;
+    if (!row.source) patch.source = 'sheet';
+    patch.user_edited = true;
+  }
+  if (!row.dedupe_key && !isNew) patch.dedupe_key = 'manual:' + row.id;
+  var amount = Number(row.amount);
+  if (row.amount !== '' && isFinite(amount) && amount < 0) {
+    patch.amount = -amount;
+    patch.direction = 'out';
+    amount = -amount;
+  } else if (row.direction !== 'in' && row.direction !== 'out') {
+    patch.direction = String(row.direction || '').toLowerCase() === 'in' ? 'in' : 'out';
+  }
+  if (!row.currency) patch.currency = 'SGD';
+  var currency = String(patch.currency || row.currency || 'SGD').toUpperCase();
+  if (row.currency && row.currency !== currency) patch.currency = currency;
+  if (row.deleted === '' || row.deleted === undefined) patch.deleted = false;
+  if (!isNew && (row.user_edited === '' || row.user_edited === undefined)) patch.user_edited = false;
+  if (!row.datetime) patch.datetime = row.created_at || now;
+  else if ((row._textDates || []).indexOf('datetime') !== -1) {
+    // Text that looks like a date: store it as a real date so the Summary formulas count it.
+    var iso = toSgtIso(row.datetime);
+    if (iso) patch.datetime = iso;
+  }
+  if (currency === 'SGD' && row.amount !== '' && isFinite(amount) && Number(row.amount_sgd) !== amount) {
+    patch.amount_sgd = amount;
+  }
+  if (Object.keys(patch).length && !isNew) patch.updated_at = now;
+  if (isNew) patch.updated_at = now;
+  return patch;
+}
+
+/** Applies rowFixes_ to every row of the Transactions tab. Returns how many rows changed. */
+function fillMissingRows_(table) {
+  table = table || readTable(TABS.tx);
+  var now = nowSgtIso();
+  var changed = 0;
+  table.rows.forEach(function (row) {
+    var patch = rowFixes_(row, now);
+    if (Object.keys(patch).length) { writeCells(table, row, patch); changed++; }
+  });
+  return changed;
+}
+
+/** Fills amount_sgd for foreign-currency rows; adds missing currencies to the FX tab. */
+function fillFxAmounts_(table) {
+  table = table || readTable(TABS.tx);
+  var rates = readFxRates();
+  var missing = {};
+  table.rows.forEach(function (row) {
+    var cur = String(row.currency || 'SGD').toUpperCase();
+    if (cur === 'SGD' || row.amount_sgd !== '' || !(Number(row.amount) > 0)) return;
+    if (rates[cur]) writeCells(table, row, { amount_sgd: Math.round(Number(row.amount) * rates[cur] * 100) / 100 });
+    else missing[cur] = true;
+  });
+  Object.keys(missing).forEach(ensureFxRow_);
+}
+
+/** Adds a currency row with a live GOOGLEFINANCE rate formula, if it is not there yet. */
+function ensureFxRow_(currency) {
+  var cur = String(currency).toUpperCase();
+  if (!/^[A-Z]{3}$/.test(cur)) return;
+  var table = readTable(TABS.fx);
+  if (findRow(table, 'currency', cur)) return;
+  var rowNum = table.sheet.getLastRow() + 1;
+  var col = table.headers.indexOf('rate_to_sgd') + 1;
+  table.sheet.getRange(rowNum, 1).setValue(cur);
+  table.sheet.getRange(rowNum, col).setFormula('=IFERROR(GOOGLEFINANCE("CURRENCY:"&A' + rowNum + '&"SGD"),"")');
+  table.sheet.getRange(rowNum, table.headers.indexOf('note') + 1).setValue('Live rate. Type a number instead to fix the rate.');
+}
+
+/** Gives every uncategorised, non-deleted row matching the pattern this category. Returns count. */
+function applyRuleToUncategorised_(pattern, category) {
+  var table = readTable(TABS.tx);
+  var rules = [{ pattern: pattern, category: category }];
+  var now = nowSgtIso();
+  var n = 0;
+  table.rows.forEach(function (row) {
+    if (row.category || row.deleted === true) return;
+    if (matchCategory(row.counterparty, rules)) {
+      writeCells(table, row, { category: category, updated_at: now });
+      n++;
+    }
+  });
+  return n;
+}

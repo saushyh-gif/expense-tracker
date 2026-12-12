@@ -1,0 +1,296 @@
+/**
+ * Api.js
+ * JSON API for the web app and the iPhone Shortcut.
+ *
+ * Every call is a POST whose body is JSON text: { "secret": "...", "action": "...", ... }.
+ * The web app sends it as text/plain so the browser skips the CORS preflight that
+ * Apps Script cannot answer. The secret travels in the body, never in the URL.
+ *
+ * Responses are always JSON: { ok: true, ... } or { ok: false, error: "..." }.
+ */
+
+// Built on demand: handlers live in several files, and Apps Script loads files one by one.
+function apiActions_() {
+  return {
+    ping: apiPing_,
+    bootstrap: apiBootstrap_,
+    add: apiAdd_,
+    update: apiUpdate_,
+    delete: apiDelete_,
+    undelete: apiUndelete_,
+    resolveDuplicate: apiResolveDuplicate_,
+    saveCategory: apiSaveCategory_,
+    deleteCategory: apiDeleteCategory_,
+    saveRule: apiSaveRule_,
+    deleteRule: apiDeleteRule_,
+    setConfig: apiSetConfig_,
+    wallet: apiWallet_,
+  };
+}
+
+var READ_ONLY_ACTIONS = ['ping', 'bootstrap'];
+var EDITABLE_TX_FIELDS = ['datetime', 'amount', 'currency', 'direction', 'counterparty', 'category', 'notes', 'amount_sgd'];
+var EDITABLE_CONFIG = ['monthly_allowance', 'allowance_reset_day'];
+
+function doGet() {
+  return jsonOut_({ ok: true, service: 'expense-tracker', message: 'Send a POST with your secret.' });
+}
+
+function doPost(e) {
+  var res;
+  try {
+    res = handleRequest_(parseBody_(e));
+  } catch (err) {
+    console.error(err && err.stack ? err.stack : err);
+    res = { ok: false, error: String(err && err.message ? err.message : err) };
+  }
+  return jsonOut_(res);
+}
+
+function parseBody_(e) {
+  var text = e && e.postData && e.postData.contents;
+  if (text) {
+    try { return JSON.parse(text); } catch (ignore) { /* fall through to form fields */ }
+  }
+  return (e && e.parameter) || {};
+}
+
+function handleRequest_(body) {
+  if (!isAuthorised_(body.secret)) return { ok: false, error: 'unauthorised' };
+  var action = body.action || (body.merchant !== undefined ? 'wallet' : '');
+  var handler = apiActions_()[action];
+  if (!handler) return { ok: false, error: 'unknown_action' };
+
+  if (READ_ONLY_ACTIONS.indexOf(action) !== -1) return withOk_(handler(body));
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    return withOk_(handler(body));
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function withOk_(result) {
+  var out = { ok: true };
+  Object.keys(result || {}).forEach(function (k) { out[k] = result[k]; });
+  return out;
+}
+
+function isAuthorised_(given) {
+  var expected = PropertiesService.getScriptProperties().getProperty('API_SECRET');
+  if (!expected || typeof given !== 'string') return false;
+  // Constant-time comparison: takes the same time however many characters match.
+  var diff = given.length ^ expected.length;
+  for (var i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ given.charCodeAt(i % Math.max(given.length, 1));
+  return diff === 0;
+}
+
+function jsonOut_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function fail_(message) { throw new Error(message); }
+
+// ---------- actions ----------
+
+function apiPing_() { return { time: nowSgtIso() }; }
+
+function apiBootstrap_() {
+  var cfg = readConfig();
+  var txs = readTable(TABS.tx).rows
+    .filter(function (r) { return r.id && r.deleted !== true; })
+    .map(publicTx)
+    .sort(function (a, b) { return a.datetime < b.datetime ? 1 : a.datetime > b.datetime ? -1 : 0; });
+  return {
+    transactions: txs,
+    categories: readCategories(),
+    rules: readRules(),
+    config: {
+      monthly_allowance: Number(cfg.monthly_allowance) || 0,
+      allowance_reset_day: Number(cfg.allowance_reset_day) || 1,
+      last_ingest_at: cfg.last_ingest_at || '',
+    },
+    serverTime: nowSgtIso(),
+  };
+}
+
+function apiAdd_(body) {
+  var input = body.tx || fail_('Missing tx');
+  validateTxInput_(input, true);
+  var res = insertTransaction_({
+    datetime: input.datetime || nowSgtIso(),
+    amount: input.amount,
+    currency: input.currency || 'SGD',
+    direction: input.direction,
+    counterparty: input.counterparty,
+    category: input.category || '',
+    notes: input.notes || '',
+    amount_sgd: input.amount_sgd,
+    source: 'manual',
+    user_edited: true,
+  });
+  var ruleResult = maybeRemember_(body, input.counterparty, input.category);
+  return { tx: publicTx(res.tx), rule: ruleResult };
+}
+
+function apiUpdate_(body) {
+  var table = readTable(TABS.tx);
+  var row = findRow(table, 'id', body.id) || fail_('Not found');
+  var input = body.patch || fail_('Missing patch');
+  validateTxInput_(input, false);
+  var patch = {};
+  EDITABLE_TX_FIELDS.forEach(function (f) { if (input[f] !== undefined) patch[f] = input[f]; });
+  if (patch.datetime !== undefined) patch.datetime = toSgtIso(patch.datetime) || fail_('Invalid date');
+  if (patch.amount !== undefined) patch.amount = Math.abs(Number(patch.amount));
+  if (patch.currency !== undefined) patch.currency = String(patch.currency).toUpperCase();
+  var currency = patch.currency || row.currency || 'SGD';
+  var amount = patch.amount !== undefined ? patch.amount : row.amount;
+  if (currency === 'SGD') patch.amount_sgd = amount;
+  else if ((patch.amount !== undefined || patch.currency !== undefined) && patch.amount_sgd === undefined) {
+    patch.amount_sgd = sgdAmountFor_({ currency: currency, amount: amount }, '', readFxRates());
+  }
+  patch.user_edited = true;
+  patch.updated_at = nowSgtIso();
+  writeCells(table, row, patch);
+  var ruleResult = maybeRemember_(body, row.counterparty, row.category);
+  return { tx: publicTx(row), rule: ruleResult };
+}
+
+function apiDelete_(body) { return setDeleted_(body.id, true); }
+function apiUndelete_(body) { return setDeleted_(body.id, false); }
+
+function setDeleted_(id, deleted) {
+  var table = readTable(TABS.tx);
+  var row = findRow(table, 'id', id) || fail_('Not found');
+  writeCells(table, row, { deleted: deleted, user_edited: true, updated_at: nowSgtIso() });
+  return { tx: publicTx(row) };
+}
+
+/**
+ * keep: 'both'  -> not a duplicate, clear the flag
+ *       'other' -> the flagged row is the duplicate: delete it, keep the original
+ *       'this'  -> keep the flagged row, delete the original
+ * Category and notes are carried over to the row you keep when it has none.
+ */
+function apiResolveDuplicate_(body) {
+  var table = readTable(TABS.tx);
+  var row = findRow(table, 'id', body.id) || fail_('Not found');
+  var other = row.dup_of ? findRow(table, 'id', row.dup_of) : null;
+  var now = nowSgtIso();
+  if (body.keep === 'both' || !other) {
+    writeCells(table, row, { dup_of: '', user_edited: true, updated_at: now });
+    return { kept: [publicTx(row)] };
+  }
+  var keep = body.keep === 'this' ? row : other;
+  var drop = keep === row ? other : row;
+  var carry = { updated_at: now, user_edited: true };
+  if (!keep.category && drop.category) carry.category = drop.category;
+  if (!keep.notes && drop.notes) carry.notes = drop.notes;
+  if (keep === row) carry.dup_of = '';
+  writeCells(table, keep, carry);
+  writeCells(table, drop, { deleted: true, dup_of: '', user_edited: true, updated_at: now });
+  return { kept: [publicTx(keep)], deleted: [publicTx(drop)] };
+}
+
+function apiSaveCategory_(body) {
+  var name = String(body.name || '').trim() || fail_('Name is required');
+  var type = ['expense', 'income', 'both'].indexOf(body.type) !== -1 ? body.type : 'expense';
+  var budget = body.budget === '' || body.budget === null || body.budget === undefined ? '' : Number(body.budget);
+  if (budget !== '' && !(budget >= 0)) fail_('Budget must be a positive number');
+  var colour = /^#[0-9a-f]{6}$/i.test(body.colour || '') ? body.colour : '#6B7280';
+  var cats = readTable(TABS.categories);
+  var oldName = body.oldName ? String(body.oldName) : name;
+  var existing = findRow(cats, 'name', oldName);
+  if (oldName !== name && findRow(cats, 'name', name)) fail_('A category with that name already exists');
+  var values = { name: name, type: type, colour: colour, budget: budget };
+  if (existing) writeCells(cats, existing, values); else appendObject(cats, values);
+  var renamed = 0;
+  if (existing && oldName !== name) renamed = renameCategoryEverywhere_(oldName, name);
+  buildSummary();
+  return { categories: readCategories(), renamed: renamed };
+}
+
+function renameCategoryEverywhere_(from, to) {
+  var n = 0;
+  var tx = readTable(TABS.tx);
+  tx.rows.forEach(function (r) { if (r.category === from) { writeCells(tx, r, { category: to }); n++; } });
+  var rules = readTable(TABS.rules);
+  rules.rows.forEach(function (r) { if (r.category === from) writeCells(rules, r, { category: to }); });
+  return n;
+}
+
+function apiDeleteCategory_(body) {
+  var name = String(body.name || '');
+  var reassign = body.reassignTo ? String(body.reassignTo) : '';
+  var cats = readTable(TABS.categories);
+  var row = findRow(cats, 'name', name) || fail_('Not found');
+  if (reassign && !findRow(cats, 'name', reassign)) fail_('Unknown category ' + reassign);
+  var tx = readTable(TABS.tx);
+  var moved = 0;
+  tx.rows.forEach(function (r) { if (r.category === name) { writeCells(tx, r, { category: reassign }); moved++; } });
+  var rules = readTable(TABS.rules);
+  rules.rows.filter(function (r) { return r.category === name; })
+    .sort(function (a, b) { return b._row - a._row; })
+    .forEach(function (r) { rules.sheet.deleteRow(r._row); });
+  cats.sheet.deleteRow(row._row);
+  buildSummary();
+  return { categories: readCategories(), rules: readRules(), moved: moved };
+}
+
+function apiSaveRule_(body) {
+  var res = saveRule_(body.pattern, body.category, body.applyToExisting !== false);
+  return { rules: readRules(), applied: res.applied };
+}
+
+function saveRule_(pattern, category, applyToExisting) {
+  var p = String(pattern || '').trim() || fail_('Pattern is required');
+  var cat = String(category || '').trim() || fail_('Category is required');
+  if (!findRow(readTable(TABS.categories), 'name', cat)) fail_('Unknown category ' + cat);
+  var table = readTable(TABS.rules);
+  var key = normaliseName(p);
+  var existing = null;
+  table.rows.forEach(function (r) { if (r.pattern === p || (key && normaliseName(r.pattern) === key && !/^\//.test(p))) existing = r; });
+  if (existing) writeCells(table, existing, { pattern: p, category: cat });
+  else appendObject(table, { pattern: p, category: cat, created_at: nowSgtIso() });
+  return { applied: applyToExisting ? applyRuleToUncategorised_(p, cat) : 0 };
+}
+
+function apiDeleteRule_(body) {
+  var table = readTable(TABS.rules);
+  var row = findRow(table, 'pattern', String(body.pattern || '')) || fail_('Not found');
+  table.sheet.deleteRow(row._row);
+  return { rules: readRules() };
+}
+
+function apiSetConfig_(body) {
+  if (EDITABLE_CONFIG.indexOf(body.key) === -1) fail_('This setting cannot be changed from the app');
+  var v = Number(body.value);
+  if (body.key === 'monthly_allowance' && !(v >= 0)) fail_('Allowance must be 0 or more');
+  if (body.key === 'allowance_reset_day' && !(v >= 1 && v <= 28 && Math.floor(v) === v)) fail_('Reset day must be 1 to 28');
+  setConfigValue(body.key, v);
+  return { key: body.key, value: v };
+}
+
+/** "Always use this category for this payee": saves a rule when the request asks for it. */
+function maybeRemember_(body, counterparty, category) {
+  if (!body.rememberCategory || !counterparty || !category) return null;
+  var pattern = rulePatternFor(counterparty);
+  if (!pattern) return null;
+  var res = saveRule_(pattern, category, true);
+  return { pattern: pattern, category: category, applied: res.applied };
+}
+
+function validateTxInput_(input, isNew) {
+  if (isNew || input.amount !== undefined) {
+    var a = Number(input.amount);
+    if (!(isFinite(a) && a !== 0)) fail_('Amount must be a number above 0');
+  }
+  if (input.direction !== undefined && input.direction !== 'in' && input.direction !== 'out') fail_('Direction must be in or out');
+  if (input.currency !== undefined && !/^[A-Za-z]{3}$/.test(String(input.currency))) fail_('Currency must be a 3-letter code like SGD');
+  if (input.datetime !== undefined && input.datetime !== '' && !toSgtIso(input.datetime)) fail_('Invalid date');
+  if (input.category) {
+    var known = readCategories().some(function (c) { return c.name === input.category; });
+    if (!known) fail_('Unknown category ' + input.category);
+  }
+}

@@ -1,0 +1,9 @@
+From: ibanking.alert@dbs.com
+Subject: iBanking Alerts
+Received: 2026-12-11T20:10:00+08:00
+---
+Dear Customer, We refer to your PAYNOW dated 11 Dec. We regret to inform you that the transaction was unsuccessful.
+Date & Time: 11 Dec 20:09 (SGT)
+Amount: SGD19.20
+From: DBS/POSB Account ending 0000
+To: PAYEE NAME (MOBILE ending 0000)

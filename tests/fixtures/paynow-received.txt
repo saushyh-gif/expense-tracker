@@ -1,0 +1,5 @@
+From: DBS Bank <ibanking.alert@dbs.com>
+Subject: digibank Alerts - You've received a transfer
+Received: 2026-12-11T16:02:00+08:00
+---
+Transaction Ref: 1796975972121232783900C100000000000 Dear Customer, You have received SGD 120.00 via PayNow on 11 Dec 2026 16:01 SGT. From: SENDER NAME (ALIAS) To: Your DBS/ POSB account ending 0000 Didn't expect these funds? Please contact us immediately.

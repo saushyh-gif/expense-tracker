@@ -1,0 +1,23 @@
+# clasp: these files identify your Google project and hold login tokens. Never commit them.
+.clasp.json
+.clasprc.json
+**/.clasprc.json
+
+# Secrets and local settings
+.env
+.env.*
+*.secret
+secret.txt
+
+# Node
+node_modules/
+npm-debug.log*
+
+# OS and editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Claude Code local settings
+.claude/settings.local.json

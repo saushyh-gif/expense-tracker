@@ -1,0 +1,13 @@
+From: "DBS" <ibanking.alert@dbs.com>
+Subject: digibank Alert - Successful NETS Scan & Pay
+Received: 2026-03-05T12:31:00+08:00
+---
+Transaction Ref: 999000111222333
+Dear Customer,
+Your NETS Scan & Pay transaction on 5 Mar 12:30 SGT was successful.
+Date & Time: 5 Mar 12:30 SGT
+Amount: S$1,234.50
+From: DBS/POSB Account ending 4321
+To: KOPI CORNER PTE LTD
+If unauthorised, please call our hotline at 1800 111 1111.
+Thank you for banking with us.

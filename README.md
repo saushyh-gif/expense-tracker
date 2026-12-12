@@ -1,0 +1,222 @@
+# Expense Tracker
+
+A free personal expense and allowance tracker for Singapore.
+
+- **Google Sheet** is the database. You can read and edit it in the Sheets app any time.
+- **Google Apps Script** (inside the Sheet) checks Gmail every 5 minutes for DBS/POSB alert emails and adds them, and runs a small JSON API.
+- **An iPhone home-screen app** (a web app hosted free on GitHub Pages) shows how much allowance is left, spending by category against budgets, and lets you add, edit and delete in seconds.
+- **An iPhone Shortcut** captures every Apple Pay tap, including YouTrip spends in foreign currency.
+
+No server to run, no App Store, no Xcode, no cost.
+
+```
+ DBS alert emails ──> Gmail ──(every 5 min, read-only)──┐
+                                                         v
+ iPhone app (GitHub Pages) <──JSON API──> Apps Script ──> Google Sheet <── you, in the Sheets app
+ Apple Pay Shortcut ───────────POST────────┘
+```
+
+**Why the app is on GitHub Pages and not served by Apps Script:** Apps Script pages run inside a Google iframe, so they cannot register a service worker or set their own manifest. On the home screen they open as a plain Safari tab with a Google banner and no offline mode. GitHub Pages gives a real full-screen app that opens offline.
+
+## Contents
+
+1. [Setup, step by step](#setup-step-by-step)
+2. [Using it every day](#using-it-every-day)
+3. [Updating the code](#updating-the-code)
+4. [Security: what the secret protects](#security-what-the-secret-protects)
+5. [Troubleshooting](#troubleshooting)
+6. [Repo layout](#repo-layout)
+
+Other guides: [Apple Pay Shortcut](docs/SHORTCUT.md) · [How to modify](docs/MODIFY.md) · [End-to-end checklist](docs/CHECKLIST.md)
+
+---
+
+## Setup, step by step
+
+Plan about 45 minutes. Commands are for **PowerShell** on Windows, run inside this folder (`expense-tracker`).
+
+### Part A: tools on your computer
+
+1. **Install Node.js 22 or newer.** Check what you have:
+   ```powershell
+   node -v
+   ```
+   If it prints `v22` or higher, skip to step 2. Otherwise download the **LTS** installer from https://nodejs.org, run it with the default options, then close and reopen PowerShell and check again.
+
+2. **Install clasp** (Google's command-line tool for Apps Script):
+   ```powershell
+   npm install -g @google/clasp
+   ```
+   Check it works with `clasp --version`.
+
+3. **Run the tests** to make sure everything is in order:
+   ```powershell
+   npm test
+   ```
+   You should see `fail 0` at the end.
+
+4. **Turn on the Apps Script API** for your Google account: open https://script.google.com/home/usersettings and switch **Google Apps Script API** to **On**. (clasp needs this to upload code.)
+
+5. **Log clasp in to Google:**
+   ```powershell
+   clasp login
+   ```
+   A browser opens. Choose the Google account that receives your DBS emails and allow access. This token belongs to clasp on your computer (it lets clasp manage your scripts) and is saved in your user folder, outside this repo. It is not the app's access.
+
+### Part B: create the Sheet and the script
+
+6. **Create the Google Sheet with its script.** clasp may replace the manifest file while creating the project, so back it up first, then put it back:
+   ```powershell
+   Copy-Item apps-script\appsscript.json appsscript.backup.json
+   ```
+   ```powershell
+   clasp create --type sheets --title "Expense Tracker" --rootDir apps-script
+   ```
+   ```powershell
+   Move-Item -Force appsscript.backup.json apps-script\appsscript.json
+   ```
+   This makes a new Google Sheet called **Expense Tracker** in your Google Drive, and a file `.clasp.json` here that links this folder to it. `.clasp.json` is git-ignored on purpose.
+
+7. **Upload the code:**
+   ```powershell
+   clasp push
+   ```
+   If it asks "Manifest file has been updated. Do you want to push and overwrite?", answer **y**.
+
+8. **Open the script editor:** open the **Expense Tracker** Sheet in Google Drive, then **Extensions > Apps Script**. (Or run `clasp open-script`.)
+
+9. **Build the tabs.** In the editor's top bar, pick the file **Setup.gs**, choose the function **setupSheet** in the dropdown, and press **Run**.
+   - Google asks you to authorise. Click **Review permissions**, choose your account.
+   - You will see "Google hasn't verified this app". This is normal for your own script: click **Advanced**, then **Go to Expense Tracker (unsafe)**.
+   - It asks for exactly three things: **read your Gmail** (read-only), **see and edit this one spreadsheet**, and **run when you are not present** (the 5-minute trigger). Click **Allow**.
+   - Back in the Sheet you now have tabs: Transactions, Categories, PayeeRules, Config, FX, ProcessedMessages, Summary.
+
+10. **Create your secret.** Pick **Triggers.gs**, function **setupSecret**, **Run**. Open **Execution log** at the bottom and copy the 40-character secret. Save it in your password manager or Notes. You can always see it again under **Project Settings (gear icon) > Script Properties > API_SECRET**.
+
+11. **Start the email check.** Pick **Triggers.gs**, function **installTriggers**, **Run**. From now on Google checks your Gmail every 5 minutes.
+
+12. **Import recent emails now** instead of waiting: pick **Ingest.gs**, function **ingestEmails**, **Run**. The first run looks back 60 days (change `backfill_days` in the Config tab before this step if you want more or less). Open the Transactions tab: your DBS alerts are there.
+
+13. **Set your allowance** (optional now, you can also do it in the app): in the **Config** tab, type your monthly allowance next to `monthly_allowance`, for example `600`. If your allowance arrives on, say, the 25th, set `allowance_reset_day` to `25`. Add monthly budgets per category in the **Categories** tab's `budget` column if you like.
+
+### Part C: put the API online
+
+14. **Deploy as a web app.** In the Apps Script editor: **Deploy > New deployment**. Click the gear next to "Select type" and choose **Web app**. Set:
+    - Description: `v1`
+    - Execute as: **Me**
+    - Who has access: **Anyone**
+
+    Click **Deploy** and copy the **Web app URL** (it ends with `/exec`). Keep it with your secret.
+
+15. **Check the API works:**
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File scripts\smoke-test.ps1
+    ```
+    Paste the URL and secret when asked. You should see three green OK lines.
+
+### Part D: put the app on your iPhone
+
+16. **Create a GitHub repository.** Sign in at https://github.com (create a free account if needed), click **New repository**, name it `expense-tracker`, choose **Public** (free GitHub Pages needs public; see the note below), and do not add any files. Then, in PowerShell:
+    ```powershell
+    git add -A
+    ```
+    ```powershell
+    git commit -m "Expense tracker"
+    ```
+    ```powershell
+    git branch -M main
+    ```
+    ```powershell
+    git remote add origin https://github.com/YOUR-USERNAME/expense-tracker.git
+    ```
+    ```powershell
+    git push -u origin main
+    ```
+    Nothing secret is in the repo: the URL and secret only ever live on your phone, in the Shortcut and in Script Properties. A test checks this on every run.
+
+    *Private repo instead?* As a student you can get the free GitHub Student Developer Pack (https://education.github.com/pack), which includes GitHub Pro and allows Pages from a private repo. The steps are the same.
+
+17. **Turn on GitHub Pages.** In the repo: **Settings > Pages > Build and deployment > Source: GitHub Actions**. Then open the **Actions** tab and wait for "Deploy web app" to go green (about a minute). Your app is at `https://YOUR-USERNAME.github.io/expense-tracker/`.
+
+18. **Add it to your Home Screen.** On your iPhone, open that address in **Safari**, tap the **Share** button, then **Add to Home Screen**, then **Add**. Open it from the new icon (not from Safari, because the home-screen app keeps its own storage).
+
+19. **Connect.** The app asks for the web app URL and the secret. Easiest way to get them onto the phone: put them in a note in Apple Notes (synced from your computer) and copy-paste, then delete the note. Tap **Connect**.
+
+20. **Set up the Apple Pay Shortcut:** follow [docs/SHORTCUT.md](docs/SHORTCUT.md).
+
+21. **Verify everything end to end:** go through [docs/CHECKLIST.md](docs/CHECKLIST.md).
+
+Want to try the app before connecting? Open it with `?mock=1` at the end of the address (or tap "Try it with demo data first") for fake data that stays on the device.
+
+---
+
+## Using it every day
+
+- **Add something in under 10 seconds:** tap **+**, type the amount (the keypad opens straight away), type the first letters of the payee (past payees are suggested and their usual category is picked for you), tap **Save**.
+- **Inbox:** bank alerts from unknown payees land here without a category. Tap a category chip once. Tick "Always use this for ..." first to create a payee rule, which also categorises any other waiting items from the same payee.
+- **Possible duplicates** (for example you typed a purchase and Apple Pay also captured it) wait in the Inbox and are left out of totals until you choose.
+- **Edit or delete:** tap any transaction. Swipe left on a row to delete. Every delete has **Undo**, and deletes are soft: the row stays in the Sheet with `deleted` = TRUE.
+- **Pull down** on any screen to refresh.
+- **Offline:** the app opens with your last synced data. Things you add offline are kept on the phone and sent when you are back online.
+- **In the Sheet:** type new rows straight into the Transactions tab (date, amount, payee, category is enough). They get an id and defaults automatically. Any row you edit by hand is marked `user_edited` = TRUE and email imports never change it.
+- **Summary tab:** categories down the side, the last 12 months across, budget in the last column, then total spent, income, net and allowance left. It updates by itself.
+
+## Updating the code
+
+- **Web app** (`web/`): edit, bump `VERSION` in `web/sw.js` (so phones fetch the new files), then `git commit` and `git push`. GitHub deploys it after the tests pass. On the phone, close and reopen the app (twice if needed).
+- **Apps Script** (`apps-script/`): run `npm test`, then `clasp push`. The 5-minute email job uses the new code at once. The **web API** keeps running the old version until you publish a new one: **Deploy > Manage deployments**, pencil icon, Version: **New version**, **Deploy**. The URL stays the same.
+- **New columns:** add the name to `TX_HEADERS` in `apps-script/Repo.js`, `clasp push`, then run `setupSheet` again. It adds the column at the end without touching your data. See [docs/MODIFY.md](docs/MODIFY.md).
+
+## Security: what the secret protects
+
+The web app is deployed for **Anyone**, which means anyone on the internet who learns the URL can send it requests. The only lock is the secret:
+
+- Every request without the exact secret gets `unauthorised` and no data. The secret is compared in constant time and only travels inside the request body over HTTPS, never in a URL, so it does not end up in browser history or server logs.
+- **If the secret leaks** (a screenshot, a shared Shortcut, someone using your unlocked phone), that person can read, change and delete your transactions until you change it. They cannot read your Gmail or other files: the script only exposes the actions in `Api.js`.
+- **To change it:** run `rotateSecret` in the Apps Script editor, then reconnect the app (Settings > Disconnect, then connect) and update the Shortcut.
+- The URL is long and random but not secret enough on its own; treat it like an address, and the secret like the key.
+- The script runs as you, so a bug in it could in theory misuse its three permissions (read Gmail, edit this one Sheet, manage its own triggers). It cannot send email, see other files, or reach other websites.
+
+Scopes used: `gmail.readonly`, `spreadsheets.currentonly`, `script.scriptapp`. Gmail is read through the Gmail API (the "advanced service"), because the simpler GmailApp service would need full Gmail access.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| App says "Wrong secret" | Copy the secret again from Script Properties; check there is no space at the end. |
+| App says "Unexpected reply from the server" | The URL must end in `/exec` and the deployment must be "Anyone". Make a new version after `clasp push`. |
+| Emails not appearing | Apps Script editor > **Executions** shows each run of `ingestEmails` and any error. Check the trigger exists under **Triggers** (clock icon). The ProcessedMessages tab shows what each email was: `added`, `duplicate`, or `ignored:<reason>`. |
+| A DBS email is `ignored:unrecognised` | It is a format the parser does not know yet. See "Add a new email format" in [docs/MODIFY.md](docs/MODIFY.md). |
+| Foreign spend shows "SGD pending" | Its currency was just added to the FX tab. The rate fills in within 5 minutes; or type the SGD amount yourself. |
+| `clasp push` says the Apps Script API is disabled | Do step 4 again and wait a minute. |
+| `clasp` errors about Node | Run `node -v`; you need 22 or newer. |
+| Cannot select a category in the Sheet | The dropdown only allows names in the Categories tab. Add the category there first. |
+
+Apps Script limits for free accounts allow 90 minutes of trigger run time a day; each 5-minute check takes a few seconds, so you use well under half.
+
+## Repo layout
+
+```
+apps-script/          Code that runs inside Google (pushed with clasp)
+  Parser.js           DBS email parser, pure function, no Google services
+  Dedupe.js, Rules.js Duplicate keys and matching, payee rules (pure)
+  Time.js             Singapore-time date helpers (pure)
+  Wallet.js           Apple Pay amount parsing and endpoint
+  Repo.js             Reads and writes Sheet tabs by column name
+  Transactions.js     Shared rules: new rows, fixing hand-typed rows, FX
+  Ingest.js           The 5-minute Gmail job
+  Api.js              doGet / doPost JSON API
+  Setup.js            setupSheet(): tabs, validation, Summary
+  Triggers.js         installTriggers(), setupSecret(), onEdit()
+  appsscript.json     Manifest: timezone, scopes, web app settings
+web/                  The iPhone app (static files, no build step)
+  index.html, styles.css, sw.js, manifest.webmanifest, icons/
+  js/                 app, api, store, stats, format, csv, ui, mock, views/
+tests/                node:test suites and email fixtures
+scripts/              smoke-test.ps1, serve.js (local preview), make-icons.js
+docs/                 SHORTCUT.md, MODIFY.md, CHECKLIST.md
+.github/workflows/    GitHub Pages deploy (runs the tests first)
+.clasp.json.example   Template for .clasp.json (the real one is git-ignored)
+```
+
+Try the app on your computer: `npm run serve`, then open http://localhost:5173/?mock=1.

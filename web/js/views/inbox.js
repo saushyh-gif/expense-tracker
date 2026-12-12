@@ -1,0 +1,89 @@
+// Inbox: possible duplicates to confirm, and transactions that need a category (one tap each).
+
+import { state, updateTx, resolveDuplicate } from '../store.js';
+import { needsCategory, pendingDuplicates } from '../stats.js';
+import { escapeHtml, txMoney, shortDate, timeLabel, sourceLabel } from '../format.js';
+import { emptyState } from './components.js';
+import { toast, errorToast } from '../ui.js';
+import { openEditor } from './editor.js';
+
+function miniRow(t, label) {
+  if (!t) return '<p class="hint">The other entry was removed.</p>';
+  return `<div class="mini">
+    <span class="mini-label">${escapeHtml(label)}</span>
+    <span class="mini-name">${escapeHtml(t.counterparty || '(no payee)')}</span>
+    <span class="mini-sub">${escapeHtml(sourceLabel(t.source))} · ${escapeHtml(shortDate(t.datetime))} ${escapeHtml(timeLabel(t.datetime))}</span>
+    <span class="mini-amt">${escapeHtml(txMoney(t))}</span>
+  </div>`;
+}
+
+export function renderInbox(view) {
+  const dups = pendingDuplicates(state.transactions);
+  const todo = needsCategory(state.transactions);
+  const byId = Object.fromEntries(state.transactions.map((t) => [t.id, t]));
+
+  const dupHtml = dups.map((t) => `
+    <article class="card inbox-card" data-dup="${escapeHtml(t.id)}">
+      <p class="eyebrow"><span aria-hidden="true">⚠️</span> Possible duplicate: same amount, a few minutes apart</p>
+      ${miniRow(byId[t.dup_of], 'First')}
+      ${miniRow(t, 'New')}
+      <div class="btn-stack">
+        <button type="button" class="btn btn-primary" data-keep="other">Same purchase, keep the first</button>
+        <button type="button" class="btn btn-ghost" data-keep="this">Same purchase, keep the new one</button>
+        <button type="button" class="btn btn-ghost" data-keep="both">Both are real</button>
+      </div>
+    </article>`).join('');
+
+  const todoHtml = todo.map((t) => {
+    const cats = state.categories.filter((c) => c.type === 'both' || (t.direction === 'in' ? c.type === 'income' : c.type === 'expense'));
+    return `
+    <article class="card inbox-card" data-todo="${escapeHtml(t.id)}">
+      <button type="button" class="inbox-head" data-open="${escapeHtml(t.id)}">
+        <span>
+          <span class="mini-name">${escapeHtml(t.counterparty || '(no payee)')}</span>
+          <span class="mini-sub">${escapeHtml(sourceLabel(t.source))} · ${escapeHtml(shortDate(t.datetime))} ${escapeHtml(timeLabel(t.datetime))}</span>
+        </span>
+        <span class="mini-amt ${t.direction === 'in' ? 'amt-in' : ''}">${escapeHtml(txMoney(t))}</span>
+      </button>
+      <div class="chips chips-tap">
+        ${cats.map((c) => `<button type="button" class="chip-btn" data-cat="${escapeHtml(c.name)}"><i class="dot" style="background:${escapeHtml(c.colour)}"></i>${escapeHtml(c.name)}</button>`).join('')}
+      </div>
+      ${t.counterparty ? `<label class="check check-sm"><input type="checkbox" data-remember> <span>Always use this for ${escapeHtml(t.counterparty)}</span></label>` : ''}
+    </article>`;
+  }).join('');
+
+  view.innerHTML = `
+    ${dups.length ? `<h2 class="section-title">Possible duplicates (${dups.length})</h2>${dupHtml}` : ''}
+    ${todo.length ? `<h2 class="section-title">Needs a category (${todo.length})</h2>${todoHtml}` : ''}
+    ${!dups.length && !todo.length ? emptyState('All caught up', 'New transactions without a category, and possible duplicates, will appear here.') : ''}`;
+
+  view.querySelectorAll('[data-dup]').forEach((card) => {
+    card.querySelectorAll('[data-keep]').forEach((b) => b.addEventListener('click', async () => {
+      card.classList.add('leaving');
+      try {
+        await resolveDuplicate(card.dataset.dup, b.dataset.keep);
+        toast(b.dataset.keep === 'both' ? 'Kept both' : 'Merged');
+      } catch (e) {
+        card.classList.remove('leaving');
+        errorToast(e);
+      }
+    }));
+  });
+
+  view.querySelectorAll('[data-todo]').forEach((card) => {
+    const id = card.dataset.todo;
+    card.querySelector('[data-open]').addEventListener('click', () => openEditor(state.transactions.find((t) => t.id === id)));
+    card.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', async () => {
+      const remember = card.querySelector('[data-remember]')?.checked || false;
+      card.classList.add('leaving');
+      try {
+        const res = await updateTx(id, { category: b.dataset.cat }, { rememberCategory: remember });
+        const extra = res && res.rule && res.rule.applied ? ` and ${res.rule.applied} more` : '';
+        toast(`${b.dataset.cat}${extra}${remember ? ', rule saved' : ''}`);
+      } catch (e) {
+        card.classList.remove('leaving');
+        errorToast(e);
+      }
+    }));
+  });
+}

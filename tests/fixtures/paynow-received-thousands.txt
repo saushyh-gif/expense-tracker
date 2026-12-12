@@ -1,0 +1,5 @@
+From: DBS Bank <ibankingalert@dbs.com>
+Subject: digibank Alerts - You've received a transfer
+Received: 2026-07-01T09:00:30+08:00
+---
+Transaction Ref: ABC123XYZ Dear Customer, You have received SGD 2,500.00 via PayNow on 1 Jul 2026 09:00 SGT. From: TUITION PARENT To: Your DBS/ POSB account ending 5678 Didn't expect these funds? Please contact us.

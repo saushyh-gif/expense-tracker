@@ -1,0 +1,5 @@
+From: DBS Bank <ibanking.alert@dbs.com>
+Subject: iBanking Alerts
+Received: 2026-12-09T09:00:00+08:00
+---
+Dear Customer, We refer to your request to update your contact details on 9 Dec 08:59 SGT. Your mobile number has been updated. If you did not make this request, please call us.

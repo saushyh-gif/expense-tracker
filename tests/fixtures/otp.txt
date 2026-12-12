@@ -1,0 +1,5 @@
+From: DBS Bank <ibanking.alert@dbs.com>
+Subject: iBanking Alerts
+Received: 2026-12-09T08:00:00+08:00
+---
+Dear Customer, Your One-Time Password (OTP) for digibank is 123456. Do not share this OTP with anyone. DBS will never ask for your OTP.
