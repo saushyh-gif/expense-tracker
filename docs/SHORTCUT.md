@@ -32,7 +32,7 @@ Add these actions in order (use the search bar at the bottom to find each one).
 | Key | Value |
 |---|---|
 | `secret` | your secret (paste it) |
-| `merchant` | tap the value, choose **Shortcut Input**, then tap the blue Shortcut Input bubble and pick **Merchant** |
+| `merchant` | tap the value, choose **Shortcut Input**, then tap the blue Shortcut Input bubble. If the list shows Text, File Size and so on, tap **Type** and change it from Text to **Transaction**. Then pick **Merchant** |
 | `amount` | **Shortcut Input**, then pick **Amount** |
 | `card` | **Shortcut Input**, then pick **Card or Pass** (on some iOS versions it is called **Name**) |
 | `datetime` | **Formatted Date** (from action 1) |
