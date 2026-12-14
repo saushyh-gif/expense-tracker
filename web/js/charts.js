@@ -11,23 +11,25 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const live = (t) => t && !t.deleted && !t.dup_of;
 const dateOf = (t) => String(t.datetime || '').slice(0, 10);
 
-// The checked chart palette (light and dark steps live in styles.css as --c1 to --c9).
-// A category still on its original colour gets its palette slot; a colour you picked yourself
-// is kept. Further categories share the neutral grey.
+// The checked chart palette: light steps here, light and dark steps in styles.css (--c1 to --c9).
+// Any of these colours is drawn as its palette slot, so it also gets the right dark mode step.
+export const CHART_PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647', '#0f9d9a'];
+export const OTHER_GREY = '#8c8c8c';
+// Each spending category's own slot, so neighbours in the donut are palette neighbours.
 const SLOTS = { Food: 1, Grab: 9, Transport: 2, Groceries: 3, Shopping: 4, Entertainment: 5, Subscriptions: 6, Travel: 7, Friends: 8, Health: 8 };
-const ORIGINAL = {
-  Food: '#f97316', Grab: '#0f9d9a', Transport: '#3b82f6', Groceries: '#22c55e', Shopping: '#ec4899', Entertainment: '#a855f7',
-  Subscriptions: '#6366f1', Travel: '#14b8a6', Friends: '#f59e0b', Other: '#6b7280', Health: '#ef4444',
-};
+// The colour swatches of version 1. A category still on one of these takes its palette slot.
+const V1_SWATCHES = ['#f97316', '#3b82f6', '#22c55e', '#ec4899', '#a855f7', '#6366f1', '#14b8a6', '#16a34a', '#0ea5e9', '#f59e0b', '#ef4444', '#6b7280'];
 
 /** The colour to draw a category in. */
 export function catColour(cat) {
   if (!cat) return 'var(--uncat)';
-  const c = String(cat.colour || '').toLowerCase();
-  if (!c || c === ORIGINAL[cat.name] || c.startsWith('var(')) {
-    if (SLOTS[cat.name]) return `var(--c${SLOTS[cat.name]})`;
-    if (!c || c === ORIGINAL[cat.name]) return 'var(--c-other)';
-  }
+  const c = String(cat.colour || '').trim().toLowerCase();
+  const slot = cat.name === 'Other' ? 'var(--c-other)' : SLOTS[cat.name] ? `var(--c${SLOTS[cat.name]})` : '';
+  const i = CHART_PALETTE.indexOf(c);
+  if (i >= 0) return `var(--c${i + 1})`;
+  if (c === OTHER_GREY) return 'var(--c-other)';
+  if (!c || c.startsWith('var(')) return slot || 'var(--c-other)';
+  if (V1_SWATCHES.includes(c)) return slot || cat.colour;
   return cat.colour;
 }
 

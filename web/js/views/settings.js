@@ -1,7 +1,7 @@
 // More: the budget and Inbox links, categories, payee rules, export, connection.
 
 import { state, saveCategory, deleteCategory, saveRule, deleteRule, refresh, clearCache } from '../store.js';
-import { catColour } from '../charts.js';
+import { catColour, CHART_PALETTE, OTHER_GREY } from '../charts.js';
 import { escapeHtml, money, relativeTime } from '../format.js';
 import { openSheet, toast, errorToast, confirmSheet, withBusy, categoryOptions } from '../ui.js';
 import { getConnection, forgetConnection, isMock } from '../api.js';
@@ -9,7 +9,8 @@ import { resetMockData } from '../mock.js';
 import { downloadCsv } from './transactions.js';
 import { budgetFor, monthKeyAt } from '../budget.js';
 
-const PALETTE = ['#F97316', '#3B82F6', '#22C55E', '#EC4899', '#A855F7', '#6366F1', '#14B8A6', '#16A34A', '#0EA5E9', '#F59E0B', '#EF4444', '#6B7280'];
+// The checked chart palette, so a category looks the same in the donut, in light and in dark mode.
+const PALETTE = [...CHART_PALETTE, OTHER_GREY];
 
 const TRANSFER_TARGETS = ['Savings', 'YouTrip'];
 
@@ -107,7 +108,7 @@ function openCategory(cat) {
           ${[['expense', 'Spending'], ['income', 'Income'], ['both', 'Both']].map(([v, l]) => `<label><input type="radio" name="type" value="${v}"${c.type === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}
         </div>
         <fieldset class="field"><legend>Colour</legend>
-          <div class="swatches">${PALETTE.map((p) => `<label class="swatch"><input type="radio" name="colour" value="${p}"${p.toLowerCase() === String(c.colour).toLowerCase() ? ' checked' : ''}><span style="background:${p}" aria-label="${p}"></span></label>`).join('')}</div>
+          <div class="swatches">${PALETTE.map((p) => `<label class="swatch"><input type="radio" name="colour" value="${p}"${p.toLowerCase() === String(c.colour).toLowerCase() ? ' checked' : ''}><span style="background:${catColour({ name: '', colour: p })}" aria-label="${p}"></span></label>`).join('')}</div>
         </fieldset>
         <p class="form-error" data-error hidden></p>
         <button class="btn btn-primary btn-block btn-lg" type="submit">Save</button>

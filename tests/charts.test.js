@@ -92,6 +92,9 @@ describe('charts', () => {
     assert.equal(C.catColour({ name: 'Food', colour: '#F97316' }), 'var(--c1)');
     assert.equal(C.catColour({ name: 'Grab', colour: '#0f9d9a' }), 'var(--c9)');
     assert.equal(C.catColour({ name: 'Food', colour: '#123456' }), '#123456');
+    assert.equal(C.catColour({ name: 'Grab', colour: '#3B82F6' }), 'var(--c9)', 'an old swatch takes the slot, so Grab is not Food blue');
+    assert.equal(C.catColour({ name: 'Allowance', colour: '#0EA5E9' }), '#0EA5E9', 'no slot: kept');
+    assert.equal(C.catColour({ name: 'Pets', colour: '#ee7fac' }), 'var(--c5)', 'palette picks follow dark mode');
     assert.equal(C.catColour({ name: 'Other', colour: '#6B7280' }), 'var(--c-other)');
     assert.equal(C.catColour(null), 'var(--uncat)');
   });
