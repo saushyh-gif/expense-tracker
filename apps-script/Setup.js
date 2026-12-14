@@ -7,6 +7,7 @@
 
 var SEED_CATEGORIES = [
   ['Food', 'expense', '#F97316'],
+  ['Grab', 'expense', '#0f9d9a'],
   ['Transport', 'expense', '#3B82F6'],
   ['Groceries', 'expense', '#22C55E'],
   ['Shopping', 'expense', '#EC4899'],
@@ -47,7 +48,7 @@ var SEED_FX = ['USD', 'JPY', 'KRW', 'MYR', 'THB', 'EUR', 'GBP', 'AUD', 'CNY', 'H
 
 var SUMMARY_MONTHS = 12;
 // Bump when buildSummary's formulas change; the 5-minute job then rebuilds the Summary tab once.
-var SUMMARY_VERSION = 3;
+var SUMMARY_VERSION = 4;
 
 function setupSheet() {
   var ss = spreadsheet_();
@@ -102,6 +103,13 @@ function ensureTab_(name, headers) {
   sheet.setFrozenRows(1);
   sheet.getRange(1, 1, 1, existing.length + missing.length).setFontWeight('bold');
   return sheet;
+}
+
+function addCategoryIfMissing_(name, type, colour) {
+  var table = readTable(TABS.categories);
+  if (findRow(table, 'name', name)) return false;
+  appendObject(table, { name: name, type: type, colour: colour, budget: '' });
+  return true;
 }
 
 function ensureSystemCategories_() {
@@ -200,8 +208,30 @@ function buildSummary() {
   // Transfers between your own accounts are neither spending nor income.
   var notTransfer = t.type ? ',' + T('type') + ',"<>transfer"' : '';
   var sumifs = function (categoryCriterion, direction, col) {
-    return '=SUMIFS(' + T('amount_sgd') + ',' + T('category') + ',' + categoryCriterion + ',' + T('direction') + ',"' + direction + '",' +
+    return 'SUMIFS(' + T('amount_sgd') + ',' + T('category') + ',' + categoryCriterion + ',' + T('direction') + ',"' + direction + '",' +
       T('deleted') + ',FALSE,' + T('dup_of') + ',""' + notTransfer + ',' + T('datetime') + ',">="&' + col + '$1,' + T('datetime') + ',"<"&EDATE(' + col + '$1,1))';
+  };
+
+  // Split repayments: an expense counts only your share (its amount minus what friends paid back,
+  // in the expense's month) and a repayment counts as income only for its unlinked part. Worked
+  // out from the SplitLinks tab, so nothing is stored. A link counts while both rows exist and are
+  // not deleted, as in the app.
+  var sl = ss.getSheetByName(TABS.splits) ? headerMap_(tab_(TABS.splits)) : {};
+  var hasLinks = !!(sl.expense_id && sl.repayment_id && sl.amount_sgd && t.id);
+  var L = function (name) { return 'SplitLinks!$' + sl[name].letter + '$2:$' + sl[name].letter; };
+  var look = function (ids, name) { return 'VLOOKUP(' + ids + ',{' + T('id') + ',' + T(name) + '},2,FALSE)'; };
+  var linked = function (side, categoryExpr, col, onlyExcluded) {
+    if (!hasLinks) return '';
+    var ids = L(side === 'expense' ? 'expense_id' : 'repayment_id');
+    var parts = [
+      L('amount_sgd'),
+      '(IFERROR(TEXT(' + look(ids, 'datetime') + ',"yyyy-mm"),"")=TEXT(' + col + '$1,"yyyy-mm"))',
+      '(IFERROR(' + look(L('expense_id'), 'deleted') + ',TRUE)=FALSE)',
+      '(IFERROR(' + look(L('repayment_id'), 'deleted') + ',TRUE)=FALSE)',
+    ];
+    if (categoryExpr) parts.push('(IFERROR(' + look(ids, 'category') + ',"#none")=' + categoryExpr + ')');
+    if (onlyExcluded) parts.push('(IFERROR(' + look(ids, 'exclude_from_budget') + ',FALSE)=TRUE)');
+    return '-IFERROR(SUMPRODUCT(ARRAYFORMULA(' + parts.join('*') + ')),0)';
   };
 
   var rows = [];
@@ -215,12 +245,12 @@ function buildSummary() {
   var catRow = function (name, direction) {
     var r = rows.length + 1;
     var line = [name];
-    monthCols.forEach(function (col) { line.push(sumifs('$A' + r, direction, col)); });
+    monthCols.forEach(function (col) { line.push('=' + sumifs('$A' + r, direction, col) + linked(direction === 'out' ? 'expense' : 'repayment', '$A' + r, col)); });
     rows.push(line);
   };
   var blankCatRow = function (label, direction) {
     var line = [label];
-    monthCols.forEach(function (col) { line.push(sumifs('""', direction, col)); });
+    monthCols.forEach(function (col) { line.push('=' + sumifs('""', direction, col) + linked(direction === 'out' ? 'expense' : 'repayment', '""', col)); });
     rows.push(line);
   };
   var totalRow = function (label, from, to) {
@@ -261,7 +291,7 @@ function buildSummary() {
   monthCols.forEach(function (col) {
     line.push(t.exclude_from_budget
       ? '=SUMIFS(' + T('amount_sgd') + ',' + T('exclude_from_budget') + ',TRUE,' + T('direction') + ',"out",' + T('deleted') + ',FALSE,' + T('dup_of') + ',""' + notTransfer +
-        ',' + T('datetime') + ',">="&' + col + '$1,' + T('datetime') + ',"<"&EDATE(' + col + '$1,1))'
+        ',' + T('datetime') + ',">="&' + col + '$1,' + T('datetime') + ',"<"&EDATE(' + col + '$1,1))' + linked('expense', '', col, true)
       : 0);
   });
   rows.push(line);
@@ -290,7 +320,10 @@ function buildSummary() {
 /** Rebuilds the Summary tab once after an update changed its formulas. */
 function ensureSummaryCurrent_(cfg) {
   if (!spreadsheet_().getSheetByName(TABS.tx) || headerMap_(tab_(TABS.tx)).type === undefined) return false;
-  if (Number((cfg || readConfig()).summary_version) >= SUMMARY_VERSION) return false;
+  var from = Number((cfg || readConfig()).summary_version) || 0;
+  if (from >= SUMMARY_VERSION) return false;
+  // Version 4 (charts) adds the Grab category once, if you do not have it yet.
+  if (from < 4) addCategoryIfMissing_('Grab', 'expense', '#0f9d9a');
   buildSummary();
   return true;
 }

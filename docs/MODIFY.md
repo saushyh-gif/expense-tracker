@@ -10,7 +10,7 @@ npm test
 
 | Want to | Do this |
 |---|---|
-| Add, rename or recolour a category | App: More > Categories > Add, or tap one. Or type a row in the Categories tab (name, type, colour). Its `budget` column is no longer used. |
+| Add, rename or recolour a category | App: More > Categories > Add, or tap one. Or type a row in the Categories tab (name, type, colour). Its `budget` column is no longer used. Categories still on their original colour are drawn in the checked chart palette (`catColour` in `web/js/charts.js`, colours `--c1` to `--c9` in `web/styles.css`); a colour you pick yourself is used as it is. |
 | Set a budget for a category | Same place: the budget field (monthly, SGD). Leave empty for no budget. |
 | Change the monthly budget | App: Budget > Change budget (from this month on). Or the Budgets tab: one row per month it changed (`month` as text like 2026-12, `amount`); each month uses the latest row on or before it. Budget months are calendar months. |
 | Leave a one-off out of the budget | Open it and switch on "Leave out of budget", or tick `exclude_from_budget` in the Sheet. |

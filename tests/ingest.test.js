@@ -33,8 +33,8 @@ describe('setupSheet', () => {
     assert.equal(names[0], 'Transactions');
     for (const n of ['Transactions', 'Categories', 'PayeeRules', 'Config', 'FX', 'ProcessedMessages', 'Summary']) assert.ok(names.includes(n), n);
     const cats = gas.sheet('Categories').objects();
-    assert.equal(cats.length, 12);
-    assert.deepEqual(cats.map((c) => c.name).slice(0, 3), ['Food', 'Transport', 'Groceries']);
+    assert.equal(cats.length, 13);
+    assert.deepEqual(cats.map((c) => c.name).slice(0, 3), ['Food', 'Grab', 'Transport']);
     const cfg = gas.call('readConfig');
     assert.equal(cfg.backfill_days, 60);
     assert.equal(cfg.allowance_reset_day, 1);
@@ -45,7 +45,7 @@ describe('setupSheet', () => {
     const gas = freshEnv();
     gas.sheet('Categories').getRange(2, 4).setValue(150);
     gas.call('setupSheet');
-    assert.equal(gas.sheet('Categories').objects().length, 12);
+    assert.equal(gas.sheet('Categories').objects().length, 13);
     assert.equal(gas.sheet('Categories').objects()[0].budget, 150);
     assert.equal(gas.sheet('Config').objects().filter((r) => r.key === 'monthly_allowance').length, 1);
   });
@@ -68,6 +68,33 @@ describe('setupSheet', () => {
     assert.match(rows.find((r) => r[0] === 'Not in budget (one-offs)')[1], /TRUE/);
     assert.ok(rows.find((r) => r[0] === 'Budget left'));
     assert.ok(rows.find((r) => r[0] === 'Total income'));
+  });
+
+  test('Summary subtracts linked split repayments (your share, and only unlinked repayments as income)', () => {
+    const gas = freshEnv();
+    const rows = gas.sheet('Summary').getDataRange().getValues();
+    const food = rows.find((r) => r[0] === 'Food')[1];
+    assert.match(food, /-IFERROR\(SUMPRODUCT\(ARRAYFORMULA\(SplitLinks!\$D\$2:\$D\*/, 'minus linked amounts');
+    assert.match(food, /VLOOKUP\(SplitLinks!\$B\$2:\$B,\{Transactions!\$A:\$A,Transactions!\$G:\$G\},2,FALSE\)/, 'by the expense category');
+    const split = rows.filter((r) => r[0] === 'Split').pop()[1];
+    assert.match(split, /VLOOKUP\(SplitLinks!\$C\$2:\$C,\{Transactions!\$A:\$A,Transactions!\$G:\$G\}/, 'income side by the repayment');
+    assert.match(rows.find((r) => r[0] === 'Not in budget (one-offs)')[1], /exclude_from_budget|TRUE\)\)\),0\)$/);
+  });
+
+  test('the version 4 rebuild adds the Grab category once, and never twice', () => {
+    const gas = freshEnv();
+    const cats = () => gas.sheet('Categories').objects().filter((c) => c.name === 'Grab').length;
+    assert.equal(cats(), 1, 'new Sheets get it from the seed');
+    const t = gas.call('readTable', 'Categories');
+    const row = gas.call('findRow', t, 'name', 'Grab');
+    gas.sheet('Categories').deleteRow(row._row);
+    gas.call('setConfigValue', 'summary_version', 3);
+    assert.equal(gas.call('ensureSummaryCurrent_', gas.call('readConfig')), true);
+    assert.equal(cats(), 1, 'added back by the upgrade');
+    gas.sheet('Categories').deleteRow(gas.call('findRow', gas.call('readTable', 'Categories'), 'name', 'Grab')._row);
+    gas.call('setConfigValue', 'summary_version', 4);
+    gas.call('ensureSummaryCurrent_', gas.call('readConfig'));
+    assert.equal(cats(), 0, 'deleting it later is respected');
   });
 });
 

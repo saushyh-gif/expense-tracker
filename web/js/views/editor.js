@@ -2,6 +2,7 @@
 // past payees and pre-picks their category, and Save closes the sheet straight away.
 
 import { state, addTx, updateTx, deleteTx, splitIdx, LINKED_ERROR } from '../store.js';
+import { catColour } from '../charts.js';
 import { payeeSuggestions, typeOf } from '../stats.js';
 import { walletKey, txAccount, txWallet, isSplitExpense, isSplitRepayment, unlinkedOf, effectiveSgd, sgdValue } from '../money.js';
 import { openLinkSheet } from './link.js';
@@ -43,7 +44,7 @@ function chipList(direction, selected) {
   return cats.map((c) => `
     <label class="chip">
       <input type="radio" name="category" value="${escapeHtml(c.name)}"${c.name === selected ? ' checked' : ''}>
-      <span><i class="dot" style="background:${escapeHtml(c.colour)}"></i>${escapeHtml(c.name)}</span>
+      <span><i class="dot" style="background:${escapeHtml(catColour(c))}"></i>${escapeHtml(c.name)}</span>
     </label>`).join('') + `
     <label class="chip chip-muted">
       <input type="radio" name="category" value=""${!selected ? ' checked' : ''}>

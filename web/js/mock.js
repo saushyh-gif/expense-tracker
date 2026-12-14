@@ -13,7 +13,7 @@ function isoDaysAgo(days, hh, mm) {
 
 function seed() {
   const categories = [
-    ['Food', 'expense', '#F97316', 250], ['Transport', 'expense', '#3B82F6', 80], ['Groceries', 'expense', '#22C55E', ''],
+    ['Food', 'expense', '#F97316', 250], ['Grab', 'expense', '#0f9d9a', ''], ['Transport', 'expense', '#3B82F6', 80], ['Groceries', 'expense', '#22C55E', ''],
     ['Shopping', 'expense', '#EC4899', 100], ['Entertainment', 'expense', '#A855F7', ''], ['Subscriptions', 'expense', '#6366F1', 20],
     ['Travel', 'expense', '#14B8A6', ''], ['Tuition income', 'income', '#16A34A', ''], ['Allowance', 'income', '#0EA5E9', ''],
     ['Friends', 'both', '#F59E0B', ''], ['Split', 'income', '#D97706', ''], ['Other', 'both', '#6B7280', ''],
@@ -53,6 +53,18 @@ function seed() {
     tx(33, 12, 0, 6.2, 'out', 'CHICKEN RICE', 'Food', 'manual'),
     tx(34, 18, 0, 45, 'out', 'GOLDEN VILLAGE', 'Entertainment', 'apple_pay'),
     tx(36, 9, 0, 300, 'in', 'MUM', 'Allowance', 'dbs_paynow_in'),
+    tx(2, 23, 40, 14.6, 'out', 'GRAB', 'Grab', 'apple_pay'),
+    tx(12, 8, 20, 9.8, 'out', 'GRAB', 'Grab', 'apple_pay'),
+    tx(40, 13, 0, 38.5, 'out', 'FAIRPRICE', 'Groceries', 'apple_pay'),
+    tx(52, 19, 0, 64, 'out', 'UNIQLO', 'Shopping', 'apple_pay'),
+    tx(66, 9, 0, 300, 'in', 'MUM', 'Allowance', 'dbs_paynow_in'),
+    tx(70, 12, 30, 142.3, 'out', 'COLD STORAGE', 'Groceries', 'apple_pay'),
+    tx(85, 20, 0, 88, 'out', 'JUMBO SEAFOOD', 'Food', 'apple_pay'),
+    tx(96, 9, 0, 300, 'in', 'MUM', 'Allowance', 'dbs_paynow_in'),
+    tx(100, 18, 0, 210, 'out', 'COURTS', 'Shopping', 'apple_pay'),
+    tx(126, 9, 0, 300, 'in', 'MUM', 'Allowance', 'dbs_paynow_in'),
+    tx(130, 12, 0, 96.4, 'out', 'KOPITIAM', 'Food', 'manual'),
+    tx(150, 16, 0, 120, 'in', 'TUITION PARENT', 'Tuition income', 'dbs_paynow_in'),
   ];
   const idOf = (name) => transactions.find((t) => t.counterparty === name).id;
   const splitLinks = [['DIN TAI FUNG', 'ALICE LIM', 21], ['DIN TAI FUNG', 'BEN TEO', 21], ['DIN TAI FUNG', 'CHLOE WONG', 21], ['HAIDILAO', 'DAN KOH', 30]]

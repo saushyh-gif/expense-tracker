@@ -1,28 +1,50 @@
 // Home: the chosen account, a review strip (Inbox), the monthly budget (compact liquid circle),
-// this month's totals versus last month, spending per category, and recent transactions.
+// the spending donut with a period switch, this month's cash flow, and recent transactions.
 
 import { state, splitIdx } from '../store.js';
-import { homeModel, needsCategory, pendingDuplicates } from '../stats.js';
-import { escapeHtml, money, relativeTime, monthLabel } from '../format.js';
-import { budgetModel, monthKeyAt } from '../budget.js';
+import { needsCategory, pendingDuplicates } from '../stats.js';
+import { escapeHtml, money, relativeTime, monthLabel, shortDate } from '../format.js';
+import { budgetModel, monthKeyAt, addMonths } from '../budget.js';
+import { categoryTotals, cashflow } from '../charts.js';
+import { openSheet } from '../ui.js';
 import { needsLinking } from '../money.js';
-import { budgetFigure, statusLine } from './figure.js';
+import { budgetFigure, statusLine, donut, donutLegend, flowBars, barLegend, flowTotals } from './figure.js';
 import { openSetBudget } from './budget.js';
 import { txRow, emptyState, bindTxList } from './components.js';
 import { openEditor, deleteWithUndo } from './editor.js';
 import { homeAccountCard, bindHomeAccountCard } from './accounts.js';
 
-function meter(ratio, label) {
-  const pct = Math.max(0, Math.min(1, ratio || 0)) * 100;
-  return `<div class="meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}" aria-label="${escapeHtml(label)}">
-    <span class="meter-fill meter-plain" style="width:${pct.toFixed(1)}%"></span></div>`;
+const PERIODS = [['this', 'This month'], ['last', 'Last month'], ['all', 'All time'], ['custom', 'Custom']];
+const ui = { period: 'this', from: '', to: '' };
+
+/** The donut's date range: { start, end, label, month } (month set when it is one calendar month). */
+function periodRange(nowMs) {
+  const cur = monthKeyAt(nowMs);
+  if (ui.period === 'last') { const k = addMonths(cur, -1); return { start: `${k}-01`, end: `${k}-31`, label: monthLabel(k), month: k }; }
+  if (ui.period === 'all') return { start: '', end: '', label: 'All time', month: '' };
+  if (ui.period === 'custom' && ui.from && ui.to) return { start: ui.from, end: ui.to, label: `${shortDate(ui.from)} to ${shortDate(ui.to)}`, month: '' };
+  return { start: `${cur}-01`, end: `${cur}-31`, label: monthLabel(cur), month: cur };
 }
 
-function changeText(change) {
-  if (change === null) return '<span class="delta">No spending yet last month to compare</span>';
-  if (Math.abs(change) < 1) return '<span class="delta">Same as this point last month</span>';
-  const up = change > 0;
-  return `<span class="delta ${up ? 'delta-up' : 'delta-down'}"><span aria-hidden="true">${up ? '▲' : '▼'}</span> ${Math.abs(Math.round(change))}% ${up ? 'more' : 'less'} than this point last month</span>`;
+function openCustomRange(view) {
+  const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  const { el, close } = openSheet({
+    title: 'Custom dates',
+    body: `<form class="editor" novalidate>
+        <label class="field"><span>From</span><input type="date" name="from" value="${escapeHtml(ui.from || `${today.slice(0, 7)}-01`)}" max="${today}"></label>
+        <label class="field"><span>To (inclusive)</span><input type="date" name="to" value="${escapeHtml(ui.to || today)}"></label>
+        <p class="form-error" data-error hidden></p>
+        <button type="submit" class="btn btn-primary btn-block btn-lg">Show spending</button></form>`,
+  });
+  el.querySelector('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const err = e.target.querySelector('[data-error]');
+    if (!f.from.value || !f.to.value || f.from.value > f.to.value) { err.textContent = 'Pick a start date on or before the end date.'; err.hidden = false; return; }
+    Object.assign(ui, { period: 'custom', from: f.from.value, to: f.to.value });
+    close();
+    renderHome(view);
+  });
 }
 
 /** The compact budget card: small liquid circle, what is left, status, a day's worth. */
@@ -48,10 +70,12 @@ function budgetCard(b) {
 }
 
 export function renderHome(view) {
-  // Calendar months: the old allowance reset day is retired in favour of the one monthly budget.
-  const m = homeModel(state.transactions, state.categories, { ...state.config, allowance_reset_day: 1 }, Date.now(), state.splitLinks);
+  const now = Date.now();
   const idx = splitIdx();
-  const b = budgetModel(state, monthKeyAt(Date.now()), Date.now(), idx);
+  const pr = periodRange(now);
+  const ct = categoryTotals(state, pr.start, pr.end, idx);
+  const cf = cashflow(state, monthKeyAt(now), idx);
+  const b = budgetModel(state, monthKeyAt(now), now, idx);
   const todo = needsCategory(state.transactions).length;
   const dups = pendingDuplicates(state.transactions).length;
   const linking = needsLinking(state.transactions, idx).length;
@@ -59,34 +83,24 @@ export function renderHome(view) {
   const recent = state.transactions.filter((t) => !t.deleted).slice(0, 8);
   const reviewParts = [todo && `${todo} to categorise`, dups && `${dups} possible duplicate${dups > 1 ? 's' : ''}`, linking && `${linking} to link`].filter(Boolean);
 
-  const total = m.current.spent;
-  const catRows = m.categories.filter((c) => c.spent > 0).map((c) => `
-      <li>
-        <button type="button" class="meter-row" data-cat="${escapeHtml(c.key)}">
-          <span class="meter-name"><i class="dot" style="background:${escapeHtml(c.colour)}"></i>${escapeHtml(c.name)}</span>
-          <span class="meter-fig">${money(c.spent)}</span>
-          ${meter(total > 0 ? c.spent / total : 0, `${c.name} share of spending`)}
-          <span class="meter-note">${total > 0 ? Math.round((c.spent / total) * 100) : 0}% of spending</span>
-        </button>
-      </li>`).join('');
-
   view.innerHTML = `
     ${homeAccountCard()}
     ${review ? `<a class="callout" href="#inbox"><span><strong>${review}</strong> to review: ${escapeHtml(reviewParts.join(', '))}</span><span aria-hidden="true">›</span></a>` : ''}
     ${budgetCard(b)}
 
-    <section class="kpis" aria-label="This period">
-      <div class="kpi"><span class="kpi-label">Spent</span><span class="kpi-num">${money(m.current.spent)}</span>${changeText(m.change)}</div>
-      <div class="kpi"><span class="kpi-label">Received</span><span class="kpi-num">${money(m.current.income)}</span><span class="delta">Last month ${money(m.lastFull.income)}</span></div>
-      <div class="kpi"><span class="kpi-label">Net</span><span class="kpi-num ${m.current.net < 0 ? 'neg' : 'pos'}">${money(m.current.net, 'SGD', { sign: true })}</span><span class="delta">Last month ${money(m.lastFull.net, 'SGD', { sign: true })}</span></div>
-    </section>
-
-    ${m.current.pendingFx ? `<p class="hint">${m.current.pendingFx} foreign-currency spend${m.current.pendingFx > 1 ? 's are' : ' is'} waiting for an exchange rate and not counted yet.</p>` : ''}
-
     <section class="card">
-      <h2 class="card-title">Spending by category</h2>
-      ${catRows ? `<ul class="meter-list">${catRows}</ul>` : emptyState('Nothing spent yet', 'Spending this period will show here by category.')}
+      <div class="card-head flat"><h2 class="card-title">Spending by category</h2><span class="muted small">${escapeHtml(pr.label)}</span></div>
+      <div class="pills" role="group" aria-label="Period">${PERIODS.map(([v, l]) => `<button type="button" class="pill" data-period="${v}" aria-pressed="${ui.period === v}">${l}</button>`).join('')}</div>
+      ${ct.rows.length ? `<div class="donut-wrap">${donut(ct, state.categories, 190)}${donutLegend(ct, state.categories)}</div>
+        <p class="hint">Your share after split repayments. Transfers and income are not included. Tap a category to see its transactions.</p>`
+        : emptyState('Nothing spent', `No spending in ${pr.label === 'All time' ? 'any period yet' : pr.label}.`)}
+      ${ct.pendingFx ? `<p class="hint">${ct.pendingFx} foreign spend${ct.pendingFx > 1 ? 's are' : ' is'} waiting for an exchange rate and not counted yet.</p>` : ''}
     </section>
+
+    <a class="card card-link flow-card" href="#cashflow">
+      <div class="card-head flat"><h2 class="card-title">Cash flow · ${escapeHtml(monthLabel(cf.month))}</h2><span class="card-more" aria-hidden="true">›</span></div>
+      ${flowTotals(cf)}${flowBars(cf.weeks, { mini: true })}${barLegend()}
+    </a>
 
     <section class="card card-flush">
       <div class="card-head"><h2 class="card-title">Recent</h2><a href="#tx" class="link-btn">See all</a></div>
@@ -100,7 +114,12 @@ export function renderHome(view) {
   view.querySelector('[data-set-budget]')?.addEventListener('click', () => openSetBudget(b));
   view.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', () => {
     const cat = b.dataset.cat === '' ? '__none__' : b.dataset.cat;
-    location.hash = `#tx?category=${encodeURIComponent(cat)}&month=${m.period.start.slice(0, 7)}`;
+    location.hash = `#tx?category=${encodeURIComponent(cat)}${pr.month ? `&month=${pr.month}` : ''}`;
+  }));
+  view.querySelectorAll('[data-period]').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.period === 'custom') { openCustomRange(view); return; }
+    ui.period = b.dataset.period;
+    renderHome(view);
   }));
   const list = view.querySelector('[data-list]');
   if (list) {

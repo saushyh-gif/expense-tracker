@@ -1,6 +1,7 @@
 // More: the budget and Inbox links, categories, payee rules, export, connection.
 
 import { state, saveCategory, deleteCategory, saveRule, deleteRule, refresh, clearCache } from '../store.js';
+import { catColour } from '../charts.js';
 import { escapeHtml, money, relativeTime } from '../format.js';
 import { openSheet, toast, errorToast, confirmSheet, withBusy, categoryOptions } from '../ui.js';
 import { getConnection, forgetConnection, isMock } from '../api.js';
@@ -36,7 +37,7 @@ export function renderSettings(view) {
       <ul class="settings-list">
         ${state.categories.map((cat) => `
           <li><button type="button" class="settings-row" data-cat="${escapeHtml(cat.name)}">
-            <span><i class="dot" style="background:${escapeHtml(cat.colour)}"></i>${escapeHtml(cat.name)}</span>
+            <span><i class="dot" style="background:${escapeHtml(catColour(cat))}"></i>${escapeHtml(cat.name)}</span>
             <span class="muted">${cat.type === 'income' ? 'Income' : cat.type === 'both' ? 'In and out' : 'Spending'}</span>
           </button></li>`).join('')}
       </ul>

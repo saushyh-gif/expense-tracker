@@ -11,6 +11,7 @@ import { renderTransactions, setFiltersFromHash } from './views/transactions.js'
 import { renderInbox } from './views/inbox.js';
 import { renderAccounts } from './views/accounts.js';
 import { renderBudget } from './views/budget.js';
+import { renderCashflow } from './views/cashflow.js';
 import { renderSettings } from './views/settings.js';
 import { renderSetup } from './views/setup.js';
 import { openEditor } from './views/editor.js';
@@ -20,6 +21,7 @@ const ROUTES = {
   tx: { title: 'Transactions', render: renderTransactions },
   accounts: { title: 'Accounts', render: renderAccounts },
   budget: { title: 'Budget', render: renderBudget },
+  cashflow: { title: 'Cash flow', render: renderCashflow, tab: 'home' },
   inbox: { title: 'Inbox', render: renderInbox, tab: 'home' },
   more: { title: 'More', render: renderSettings },
   settings: { title: 'More', render: renderSettings, tab: 'more' }, // old links

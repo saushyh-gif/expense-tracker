@@ -20,6 +20,8 @@
   --income-ink: #006c10;
   --good-ink: #006c10;
   --liq-ink: #0b0b0c;
+  --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2; --c8: #ec4647; --c9: #0f9d9a; --c-other: #8c8c8c;
+  --inflow: #257de0; --outflow: #f47230; --uncat: #c2c2c2; --grid: #e7e7e7; --axis: #c2c2c2;
   --muted-dot: #c4c8ce;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 4px 16px rgba(0, 0, 0, 0.04);
   --radius: 16px;
@@ -49,6 +51,8 @@
     --income-ink: #3fcf58;
     --good-ink: #53c556;
     --liq-ink: #ffffff;
+    --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23; --c7: #9887ef; --c8: #eb6263; --c9: #14b3ae; --c-other: #8c8c8c;
+    --inflow: #338ced; --outflow: #e76624; --uncat: #5a5a5a; --grid: #303030; --axis: #474747;
     --muted-dot: #4a4d52;
     --shadow: none;
   }
@@ -495,3 +499,44 @@ a.settings-row { color: inherit; text-decoration: none; }
 .switch:checked::after { transform: translateX(20px); }
 .meter-plain { background: var(--accent); }
 .budget-card .card-head { padding: 0 0 10px; }
+
+/* Charts (v2 M6): spending donut and cash flow */
+.card-head.flat { padding: 0 0 10px; }
+.card-head .small, .muted.small { font-size: 13px; }
+.pills { display: flex; gap: 8px; overflow-x: auto; padding: 0 0 12px; scrollbar-width: none; }
+.pills::-webkit-scrollbar { display: none; }
+.pill { flex: none; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 20px; padding: 7px 13px; font: inherit; font-size: 14px; min-height: 36px; white-space: nowrap; }
+.pill[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.donut-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+@media (min-width: 520px) { .donut-wrap { flex-direction: row; } .legend { flex: 1; } }
+.donut { flex: none; max-width: 100%; height: auto; }
+.donut .seg { cursor: pointer; }
+.donut text { font-variant-numeric: tabular-nums; font-family: inherit; }
+.legend { width: 100%; margin: 0; padding: 0; list-style: none; }
+.legend li + li { border-top: 1px solid var(--line); }
+.legend button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 2px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.key.hatch { background-image: repeating-linear-gradient(45deg, var(--uncat) 0 3px, transparent 3px 6px); border: 1px solid var(--uncat); }
+.legend .name { flex: 1; font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.legend .pct { width: 44px; text-align: right; color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.legend .amt { width: 96px; text-align: right; font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; }
+.flow-card { display: block; color: inherit; text-decoration: none; }
+.flow-card .card-more { font-size: 22px; color: var(--accent); }
+.flow-totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.flow-totals > div { min-width: 0; }
+.flow-totals b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flow-totals b.neg { color: var(--critical-ink); }
+.flow-totals b.pos { color: var(--good-ink); }
+.bars svg { width: 100%; height: auto; display: block; }
+.bars text { font-size: 10px; fill: var(--text-2); font-family: inherit; }
+.bars [data-bar] { cursor: pointer; }
+.bar-legend { display: flex; gap: 16px; justify-content: center; font-size: 13px; color: var(--text-2); margin-top: 6px; }
+.bar-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.tip { min-height: 20px; margin: 0 0 4px; font-size: 13px; text-align: center; color: var(--text); }
+.seg-btn { display: grid; grid-template-columns: 1fr 1fr; margin: 0 0 12px; }
+.seg-btn button { border: 0; background: none; min-height: 40px; border-radius: 10px; font: inherit; font-weight: 600; color: var(--text-2); }
+.seg-btn button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.flow-table { margin-top: 10px; font-size: 14px; }
+.flow-table summary { color: var(--accent); cursor: pointer; padding: 6px 0; }
+.flow-table table { width: 100%; }
+.flow-table .r { text-align: right; font-variant-numeric: tabular-nums; }

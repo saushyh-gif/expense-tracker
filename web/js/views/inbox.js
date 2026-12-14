@@ -1,6 +1,7 @@
 // Inbox: possible duplicates to confirm, and transactions that need a category (one tap each).
 
 import { state, updateTx, resolveDuplicate, splitIdx } from '../store.js';
+import { catColour } from '../charts.js';
 import { needsCategory, pendingDuplicates } from '../stats.js';
 import { escapeHtml, txMoney, shortDate, timeLabel, sourceLabel, money } from '../format.js';
 import { emptyState } from './components.js';
@@ -64,7 +65,7 @@ export function renderInbox(view) {
         <span class="mini-amt ${t.direction === 'in' ? 'amt-in' : ''}">${escapeHtml(txMoney(t))}</span>
       </button>
       <div class="chips chips-tap">
-        ${cats.map((c) => `<button type="button" class="chip-btn" data-cat="${escapeHtml(c.name)}"><i class="dot" style="background:${escapeHtml(c.colour)}"></i>${escapeHtml(c.name)}</button>`).join('')}
+        ${cats.map((c) => `<button type="button" class="chip-btn" data-cat="${escapeHtml(c.name)}"><i class="dot" style="background:${escapeHtml(catColour(c))}"></i>${escapeHtml(c.name)}</button>`).join('')}
         ${(t.account || 'Spending') === 'Spending' ? transferTargets().map((a) => `<button type="button" class="chip-btn chip-transfer" data-transfer="${a}">${t.direction === 'in' ? 'From' : 'To'} ${a}</button>`).join('') : ''}
       </div>
       ${t.counterparty ? `<label class="check check-sm"><input type="checkbox" data-remember> <span>Always use this for ${escapeHtml(t.counterparty)}</span></label>` : ''}

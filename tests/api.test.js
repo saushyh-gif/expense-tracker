@@ -55,7 +55,7 @@ describe('transactions', () => {
 
     const boot = api('bootstrap');
     assert.equal(boot.transactions.length, 1);
-    assert.equal(boot.categories.length, 12);
+    assert.equal(boot.categories.length, 13);
     assert.equal(boot.config.allowance_reset_day, 1);
 
     const upd = api('update', { id, patch: { amount: 5, category: 'Groceries', counterparty: 'ignored? no, editable' } });

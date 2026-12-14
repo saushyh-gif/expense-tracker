@@ -1,6 +1,7 @@
 // Shared bits of markup.
 
 import { escapeHtml, txMoney, timeLabel, sourceLabel, money, shortDate } from '../format.js';
+import { catColour } from '../charts.js';
 import { categoryByName, splitIdx } from '../store.js';
 import { isTransfer } from '../stats.js';
 import { transferLabel, isSplitExpense, isSplitRepayment, sgdValue } from '../money.js';
@@ -28,7 +29,7 @@ function transferRow(t, showDate) {
 export function txRow(t, { showDate = false } = {}) {
   if (isTransfer(t)) return transferRow(t, showDate);
   const cat = categoryByName(t.category);
-  const colour = cat ? cat.colour : 'var(--muted-dot)';
+  const colour = cat ? catColour(cat) : 'var(--muted-dot)';
   const foreignSgd = t.currency && t.currency !== 'SGD'
     ? `<span class="tx-sub2">${t.amount_sgd !== '' && t.amount_sgd !== undefined ? money(t.direction === 'in' ? t.amount_sgd : -t.amount_sgd, 'SGD', { sign: true }) : 'SGD pending'}</span>`
     : '';
