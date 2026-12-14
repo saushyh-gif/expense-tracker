@@ -106,6 +106,12 @@ class FakeSheet {
   setFrozenRows(n) { this.frozen = n; return this; }
   deleteRow(r) { this.rows.splice(r - 1, 1); return this; }
   clear() { this.rows = []; return this; }
+  hideSheet() { this.hidden = true; return this; }
+  copyTo(ss) {
+    const c = ss.insertSheet('Copy of ' + this.name);
+    c.rows = this.rows.map((r) => r.slice());
+    return c;
+  }
   // Rows as plain objects keyed by the header row, handy for assertions.
   objects() {
     const [head, ...body] = this.getDataRange().getValues();
@@ -122,8 +128,18 @@ const sheetProxyHandler = {
 };
 
 class FakeSpreadsheet {
-  constructor() { this.sheets = []; this.tz = 'Etc/GMT'; this.locale = 'en_US'; }
+  constructor(name = 'Expense Tracker') { this.sheets = []; this.tz = 'Etc/GMT'; this.locale = 'en_US'; this.name = name; this.copies = []; this.copyFails = false; }
   getId() { return 'fake-spreadsheet'; }
+  getName() { return this.name; }
+  getUrl() { return 'https://example.invalid/' + encodeURIComponent(this.name); }
+  // Full copy in "Drive". Set copyFails = true to test the in-file backup fallback.
+  copy(name) {
+    if (this.copyFails) throw new Error('Drive copy not allowed');
+    const c = new FakeSpreadsheet(name);
+    for (const s of this.sheets) { const n = c.insertSheet(s.getName()); n.rows = s.rows.map((r) => r.slice()); }
+    this.copies.push(c);
+    return c;
+  }
   getSheets() { return this.sheets.slice(); }
   getSheetByName(n) { return this.sheets.find((s) => s.getName() === n) || null; }
   insertSheet(name) {
@@ -204,6 +220,10 @@ function makeGas(options = {}) {
       return [...crypto.createHash('sha256').update(String(text), 'utf8').digest()].map((b) => (b > 127 ? b - 256 : b));
     },
     getUuid() { uuidCounter++; return crypto.randomUUID(); },
+    formatDate(d, tz, fmt) {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]));
+      return fmt.replace('yyyy', p.year).replace('MM', p.month).replace('dd', p.day).replace('HH', p.hour).replace('mm', p.minute);
+    },
     base64DecodeWebSafe(s) { return [...Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64')]; },
     newBlob(bytes) { return { getDataAsString: () => Buffer.from(bytes).toString('utf8') }; },
     sleep() {},

@@ -14,9 +14,23 @@ var SEED_CATEGORIES = [
   ['Subscriptions', 'expense', '#6366F1'],
   ['Travel', 'expense', '#14B8A6'],
   ['Tuition income', 'income', '#16A34A'],
-  ['Allowance and transfers', 'income', '#0EA5E9'],
-  ['Friends and splits', 'both', '#F59E0B'],
+  ['Allowance', 'income', '#0EA5E9'],
+  ['Friends', 'both', '#F59E0B'],
+  ['Split', 'income', '#D97706'],
   ['Other', 'both', '#6B7280'],
+];
+
+// Categories the app relies on. setupSheet puts them back if they are missing, and the API
+// will not rename or delete them. Split marks money friends pay you back for shared costs.
+var SYSTEM_CATEGORIES = [['Split', 'income', '#D97706']];
+
+// Accounts tab seed: one row per account and currency. Savings is only a transfer target.
+var SEED_ACCOUNTS = [
+  ['Spending', 'SGD', true, 1],
+  ['YouTrip', 'SGD', true, 2],
+  ['YouTrip', 'JPY', true, 3],
+  ['YouTrip', 'USD', true, 4],
+  ['Savings', 'SGD', false, 5],
 ];
 
 var CONFIG_DEFAULTS = [
@@ -26,6 +40,7 @@ var CONFIG_DEFAULTS = [
   ['dup_window_minutes', 10, 'Same amount captured twice within this many minutes is flagged as a possible duplicate.'],
   ['last_ingest_at', '', 'Set by the script. Last time emails were checked.'],
   ['first_run_done', '', 'Set by the script.'],
+  ['card_account_map', 'YouTrip=YouTrip', 'Apple Pay card name words = account (Spending, YouTrip or Savings), one per line. Other cards go to Spending.'],
 ];
 
 var SEED_FX = ['USD', 'JPY', 'KRW', 'MYR', 'THB', 'EUR', 'GBP', 'AUD', 'CNY', 'HKD', 'TWD', 'IDR'];
@@ -47,9 +62,18 @@ function setupSheet() {
   var config = ensureTab_(TABS.config, CONFIG_HEADERS);
   var fx = ensureTab_(TABS.fx, FX_HEADERS);
   ensureTab_(TABS.processed, PROCESSED_HEADERS);
+  var accounts = ensureTab_(TABS.accounts, ACCOUNT_HEADERS);
+  ensureTab_(TABS.anchors, ANCHOR_HEADERS);
+  var budgets = ensureTab_(TABS.budgets, BUDGET_HEADERS);
+  ensureTab_(TABS.splits, SPLIT_HEADERS);
+  budgets.getRange('A2:A').setNumberFormat('@'); // keep "2026-12" as text, not a date
 
   if (cats.getLastRow() < 2) {
     cats.getRange(2, 1, SEED_CATEGORIES.length, 4).setValues(SEED_CATEGORIES.map(function (c) { return [c[0], c[1], c[2], '']; }));
+  }
+  ensureSystemCategories_();
+  if (accounts.getLastRow() < 2) {
+    accounts.getRange(2, 1, SEED_ACCOUNTS.length, 4).setValues(SEED_ACCOUNTS);
   }
   seedConfig_(config);
   if (fx.getLastRow() < 2) SEED_FX.forEach(ensureFxRow_);
@@ -76,6 +100,13 @@ function ensureTab_(name, headers) {
   sheet.setFrozenRows(1);
   sheet.getRange(1, 1, 1, existing.length + missing.length).setFontWeight('bold');
   return sheet;
+}
+
+function ensureSystemCategories_() {
+  var table = readTable(TABS.categories);
+  SYSTEM_CATEGORIES.forEach(function (c) {
+    if (!findRow(table, 'name', c[0])) appendObject(table, { name: c[0], type: c[1], colour: c[2], budget: '' });
+  });
 }
 
 function seedConfig_(sheet) {
@@ -121,6 +152,15 @@ function formatTransactions_(tx, cats) {
     .requireValueInList(['out', 'in'], true)
     .setAllowInvalid(false)
     .build());
+  if (h.type) {
+    col('type').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(TX_TYPES, true).setAllowInvalid(false).build());
+    ['account', 'to_account'].forEach(function (name) {
+      col(name).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(ACCOUNT_NAMES, true).setAllowInvalid(false).build());
+    });
+    col('exclude_from_budget').setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().build());
+    col('to_amount').setNumberFormat('#,##0.00');
+    ['wallet_currency', 'to_currency'].forEach(function (name) { col(name).setNumberFormat('@'); });
+  }
 
   var L = function (name) { return '$' + h[name].letter + '2'; };
   var all = tx.getRange(2, 1, rows, h._count);

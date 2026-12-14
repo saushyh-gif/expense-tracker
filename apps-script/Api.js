@@ -144,7 +144,17 @@ function apiBootstrap_() {
 function apiAdd_(body) {
   var input = body.tx || fail_('Missing tx');
   validateTxInput_(input, true);
+  // The app sends a clientId per add. If a reply was lost and the app sends the same add
+  // again, the saved row is returned instead of a second copy being made.
+  var clientId = body.clientId === undefined ? '' : String(body.clientId);
+  if (clientId && !/^[A-Za-z0-9_-]{6,64}$/.test(clientId)) fail_('Invalid clientId');
+  var dedupe = clientId ? 'client:' + clientId : undefined;
+  if (dedupe) {
+    var saved = findRow(readTable(TABS.tx), 'dedupe_key', dedupe);
+    if (saved) return { tx: publicTx(saved), rule: null, status: 'duplicate' };
+  }
   var res = insertTransaction_({
+    dedupe_key: dedupe,
     datetime: input.datetime || nowSgtIso(),
     amount: input.amount,
     currency: input.currency || 'SGD',
@@ -219,8 +229,14 @@ function apiResolveDuplicate_(body) {
   return { kept: [publicTx(keep)], deleted: [publicTx(drop)] };
 }
 
+function isSystemCategory_(name) {
+  return SYSTEM_CATEGORIES.some(function (c) { return c[0] === name; });
+}
+
 function apiSaveCategory_(body) {
   var name = String(body.name || '').trim() || fail_('Name is required');
+  if (body.oldName && isSystemCategory_(String(body.oldName)) && String(body.oldName) !== name) fail_(body.oldName + ' is built in and cannot be renamed');
+  if (isSystemCategory_(name) && body.type && body.type !== 'income') fail_(name + ' is built in and must stay an income category');
   var type = ['expense', 'income', 'both'].indexOf(body.type) !== -1 ? body.type : 'expense';
   var budget = body.budget === '' || body.budget === null || body.budget === undefined ? '' : Number(body.budget);
   if (budget !== '' && !(budget >= 0)) fail_('Budget must be a positive number');
@@ -249,6 +265,7 @@ function renameCategoryEverywhere_(from, to) {
 function apiDeleteCategory_(body) {
   var name = String(body.name || '');
   var reassign = body.reassignTo ? String(body.reassignTo) : '';
+  if (isSystemCategory_(name)) fail_(name + ' is built in and cannot be deleted');
   var cats = readTable(TABS.categories);
   var row = findRow(cats, 'name', name) || fail_('Not found');
   if (reassign && !findRow(cats, 'name', reassign)) fail_('Unknown category ' + reassign);

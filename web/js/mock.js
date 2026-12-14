@@ -13,8 +13,8 @@ function seed() {
   const categories = [
     ['Food', 'expense', '#F97316', 250], ['Transport', 'expense', '#3B82F6', 80], ['Groceries', 'expense', '#22C55E', ''],
     ['Shopping', 'expense', '#EC4899', 100], ['Entertainment', 'expense', '#A855F7', ''], ['Subscriptions', 'expense', '#6366F1', 20],
-    ['Travel', 'expense', '#14B8A6', ''], ['Tuition income', 'income', '#16A34A', ''], ['Allowance and transfers', 'income', '#0EA5E9', ''],
-    ['Friends and splits', 'both', '#F59E0B', ''], ['Other', 'both', '#6B7280', ''],
+    ['Travel', 'expense', '#14B8A6', ''], ['Tuition income', 'income', '#16A34A', ''], ['Allowance', 'income', '#0EA5E9', ''],
+    ['Friends', 'both', '#F59E0B', ''], ['Split', 'income', '#D97706', ''], ['Other', 'both', '#6B7280', ''],
   ].map(([name, type, colour, budget]) => ({ name, type, colour, budget }));
   let n = 0;
   const tx = (days, hh, mm, amount, direction, counterparty, category, source, extra = {}) => ({
@@ -33,11 +33,11 @@ function seed() {
     tx(3, 2, 54, 0.3, 'out', 'PRINT HUB', '', 'dbs_nets'),
     tx(4, 11, 0, 1200, 'out', 'LAWSON', 'Travel', 'apple_pay', { currency: 'JPY', amount_sgd: 10.68, notes: 'Card: YouTrip' }),
     tx(5, 21, 15, 15.98, 'out', 'SPOTIFY', 'Subscriptions', 'manual'),
-    tx(6, 9, 0, 300, 'in', 'MUM', 'Allowance and transfers', 'dbs_paynow_in'),
+    tx(6, 9, 0, 300, 'in', 'MUM', 'Allowance', 'dbs_paynow_in'),
     tx(8, 18, 45, 59.9, 'out', 'UNIQLO', 'Shopping', 'apple_pay'),
     tx(33, 12, 0, 6.2, 'out', 'CHICKEN RICE', 'Food', 'manual'),
     tx(34, 18, 0, 45, 'out', 'GOLDEN VILLAGE', 'Entertainment', 'apple_pay'),
-    tx(36, 9, 0, 300, 'in', 'MUM', 'Allowance and transfers', 'dbs_paynow_in'),
+    tx(36, 9, 0, 300, 'in', 'MUM', 'Allowance', 'dbs_paynow_in'),
   ];
   return {
     transactions,

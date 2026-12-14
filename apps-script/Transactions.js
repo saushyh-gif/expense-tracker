@@ -40,7 +40,9 @@ function insertTransaction_(input, ctx) {
 
   if (findRowByKey_(table, ctx, tx.dedupe_key)) return { status: 'duplicate', tx: null };
 
-  if (!tx.category) tx.category = matchCategory(tx.counterparty, rules);
+  if (!tx.category) tx.category = matchCategory(tx.counterparty, rules, tx.direction);
+  var v2 = v2Defaults_(tx, input, cfg);
+  Object.keys(v2).forEach(function (k) { tx[k] = v2[k]; });
   tx.amount_sgd = sgdAmountFor_(tx, input.amount_sgd, fx);
   if (input.checkDuplicates !== false) {
     tx.dup_of = findLikelyDuplicate(tx, table.rows, { windowMinutes: Number(cfg.dup_window_minutes) || 10 });
@@ -114,14 +116,48 @@ function rowFixes_(row, now) {
   return patch;
 }
 
-/** Applies rowFixes_ to every row of the Transactions tab. Returns how many rows changed. */
-function fillMissingRows_(table) {
+/**
+ * Values for the v2 columns that are still blank: type from direction, the account (Spending,
+ * or the card map for Apple Pay rows), the wallet currency and exclude_from_budget.
+ * Only blanks are filled, so it never changes anything you set, and it does not count as an
+ * edit (updated_at is left alone). input (optional) can carry explicit values for a new row.
+ */
+function v2Defaults_(row, input, cfg) {
+  input = input || {};
+  var patch = {};
+  var blank = function (k) { return row[k] === '' || row[k] === undefined || row[k] === null; };
+  if (blank('type')) {
+    var t = String(input.type || '').toLowerCase();
+    patch.type = TX_TYPES.indexOf(t) !== -1 ? t : (row.direction === 'in' ? 'income' : 'expense');
+  }
+  if (blank('account')) {
+    patch.account = ACCOUNT_NAMES.indexOf(input.account) !== -1 ? input.account : accountForCard(cardFromNotes_(row.notes), cfg && cfg.card_account_map);
+  }
+  if (blank('wallet_currency')) patch.wallet_currency = String(row.currency || 'SGD').toUpperCase();
+  if (blank('exclude_from_budget')) patch.exclude_from_budget = input.exclude_from_budget === true;
+  return patch;
+}
+
+/** "Card: YouTrip" (written by the Apple Pay endpoint) -> "YouTrip". */
+function cardFromNotes_(notes) {
+  var m = String(notes || '').match(/(?:^|\n)\s*Card:\s*([^\n]+)/i);
+  return m ? m[1].trim() : '';
+}
+
+/** Applies rowFixes_ and v2Defaults_ to every row of the Transactions tab. Returns how many rows changed. */
+function fillMissingRows_(table, cfg) {
   table = table || readTable(TABS.tx);
   var now = nowSgtIso();
+  var hasV2 = table.headers.indexOf('type') !== -1;
+  if (hasV2 && !cfg) cfg = readConfig();
   var changed = 0;
   table.rows.forEach(function (row) {
     var patch = rowFixes_(row, now);
-    if (Object.keys(patch).length) { writeCells(table, row, patch); changed++; }
+    if (Object.keys(patch).length) writeCells(table, row, patch);
+    var hasData = row.id && ((row.amount !== '' && row.amount !== undefined) || (row.counterparty || '') !== '');
+    var v2 = hasV2 && hasData ? v2Defaults_(row, null, cfg) : {};
+    if (Object.keys(v2).length) writeCells(table, row, v2);
+    if (Object.keys(patch).length || Object.keys(v2).length) changed++;
   });
   return changed;
 }
@@ -161,7 +197,7 @@ function applyRuleToUncategorised_(pattern, category) {
   var n = 0;
   table.rows.forEach(function (row) {
     if (row.category || row.deleted === true) return;
-    if (matchCategory(row.counterparty, rules)) {
+    if (matchCategory(row.counterparty, rules, row.direction)) {
       writeCells(table, row, { category: category, updated_at: now });
       n++;
     }

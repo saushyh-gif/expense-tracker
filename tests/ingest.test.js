@@ -33,7 +33,7 @@ describe('setupSheet', () => {
     assert.equal(names[0], 'Transactions');
     for (const n of ['Transactions', 'Categories', 'PayeeRules', 'Config', 'FX', 'ProcessedMessages', 'Summary']) assert.ok(names.includes(n), n);
     const cats = gas.sheet('Categories').objects();
-    assert.equal(cats.length, 11);
+    assert.equal(cats.length, 12);
     assert.deepEqual(cats.map((c) => c.name).slice(0, 3), ['Food', 'Transport', 'Groceries']);
     const cfg = gas.call('readConfig');
     assert.equal(cfg.backfill_days, 60);
@@ -45,7 +45,7 @@ describe('setupSheet', () => {
     const gas = freshEnv();
     gas.sheet('Categories').getRange(2, 4).setValue(150);
     gas.call('setupSheet');
-    assert.equal(gas.sheet('Categories').objects().length, 11);
+    assert.equal(gas.sheet('Categories').objects().length, 12);
     assert.equal(gas.sheet('Categories').objects()[0].budget, 150);
     assert.equal(gas.sheet('Config').objects().filter((r) => r.key === 'monthly_allowance').length, 1);
   });

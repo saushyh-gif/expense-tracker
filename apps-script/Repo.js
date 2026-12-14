@@ -13,6 +13,10 @@ var TABS = {
   config: 'Config',
   fx: 'FX',
   summary: 'Summary',
+  accounts: 'Accounts',
+  anchors: 'BalanceAnchors',
+  budgets: 'Budgets',
+  splits: 'SplitLinks',
 };
 
 // To add a field: append its name here, then run setupSheet() again (see docs/MODIFY.md).
@@ -20,16 +24,27 @@ var TX_HEADERS = [
   'id', 'datetime', 'amount', 'currency', 'direction', 'counterparty', 'category', 'source',
   'account_last4', 'ref', 'dedupe_key', 'notes', 'user_edited', 'deleted', 'created_at', 'updated_at',
   'amount_sgd', 'dup_of',
+  // v2 (added by migrateV2, see docs/MODIFY.md). Transfers use account/currency/amount as the
+  // "from" side and to_account/to_currency/to_amount as the "to" side.
+  'type', 'account', 'wallet_currency', 'to_account', 'to_currency', 'to_amount', 'exclude_from_budget',
 ];
 var CATEGORY_HEADERS = ['name', 'type', 'colour', 'budget'];
-var RULE_HEADERS = ['pattern', 'category', 'created_at'];
+var RULE_HEADERS = ['pattern', 'category', 'created_at', 'direction', 'type', 'to_account'];
 var PROCESSED_HEADERS = ['message_id', 'processed_at', 'result', 'tx_id'];
 var CONFIG_HEADERS = ['key', 'value', 'description'];
 var FX_HEADERS = ['currency', 'rate_to_sgd', 'note'];
+var ACCOUNT_HEADERS = ['account', 'currency', 'tracked', 'sort'];
+var ANCHOR_HEADERS = ['id', 'account', 'currency', 'balance', 'datetime', 'note', 'created_at'];
+var BUDGET_HEADERS = ['month', 'amount', 'updated_at'];
+var SPLIT_HEADERS = ['id', 'expense_id', 'repayment_id', 'amount_sgd', 'created_at'];
+
+// Money lives in one of these. YouTrip holds one wallet per currency (rows in Accounts).
+var ACCOUNT_NAMES = ['Spending', 'YouTrip', 'Savings'];
+var TX_TYPES = ['expense', 'income', 'transfer'];
 
 var DATE_FIELDS = ['datetime', 'created_at', 'updated_at', 'processed_at'];
-var NUMBER_FIELDS = ['amount', 'amount_sgd', 'budget', 'rate_to_sgd'];
-var BOOL_FIELDS = ['user_edited', 'deleted'];
+var NUMBER_FIELDS = ['amount', 'amount_sgd', 'budget', 'rate_to_sgd', 'to_amount', 'balance', 'sort'];
+var BOOL_FIELDS = ['user_edited', 'deleted', 'exclude_from_budget', 'tracked'];
 
 function spreadsheet_() { return SpreadsheetApp.getActive(); }
 
@@ -72,6 +87,8 @@ function rowFromValues_(headers, raw, rowNum) {
 }
 
 function fromCell_(key, v) {
+  // Budget months are "YYYY-MM" text; Sheets may have turned one into a date.
+  if (key === 'month' && Object.prototype.toString.call(v) === '[object Date]') return toSgtIso(v).slice(0, 7);
   if (DATE_FIELDS.indexOf(key) !== -1) return v === '' ? '' : (toSgtIso(v) || String(v));
   if (BOOL_FIELDS.indexOf(key) !== -1) return v === true || String(v).toUpperCase() === 'TRUE' ? true : (v === '' ? '' : false);
   if (NUMBER_FIELDS.indexOf(key) !== -1) {
@@ -149,6 +166,8 @@ function publicTx(row) {
   out.amount = row.amount === '' ? 0 : Number(row.amount);
   out.user_edited = row.user_edited === true;
   out.deleted = row.deleted === true;
+  out.exclude_from_budget = row.exclude_from_budget === true;
+  out.to_amount = row.to_amount === '' || row.to_amount === undefined ? '' : Number(row.to_amount);
   return out;
 }
 
@@ -186,7 +205,12 @@ function readCategories() {
 function readRules() {
   return readTable(TABS.rules).rows
     .filter(function (r) { return r.pattern && r.category; })
-    .map(function (r) { return { pattern: r.pattern, category: r.category }; });
+    .map(function (r) {
+      var rule = { pattern: r.pattern, category: r.category };
+      var dir = String(r.direction || '').trim().toLowerCase();
+      if (dir === 'in' || dir === 'out') rule.direction = dir;
+      return rule;
+    });
 }
 
 /** { JPY: 0.0089, ... } from the FX tab (only cells that already hold a number). */

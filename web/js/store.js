@@ -94,7 +94,8 @@ async function doFlush() {
   while (state.outbox.length) {
     const op = state.outbox[0];
     try {
-      const res = await call('add', { tx: op.tx, rememberCategory: op.rememberCategory });
+      // tempId doubles as the clientId: a retry after a lost reply returns the saved row, not a copy.
+      const res = await call('add', { tx: op.tx, rememberCategory: op.rememberCategory, clientId: op.tempId });
       state.transactions = sortNewestFirst(state.transactions.map((t) => (t.id === op.tempId ? res.tx : t)));
       if (res.rule) changedRules = true;
     } catch (e) {

@@ -23,6 +23,8 @@ No server to run, no App Store, no Xcode, no cost.
 1. [Setup, step by step](#setup-step-by-step)
 2. [Using it every day](#using-it-every-day)
 3. [Updating the code](#updating-the-code)
+   - [Upgrading the Sheet to v2](#upgrading-the-sheet-to-v2)
+   - [Data model (v2)](#data-model-v2)
 4. [Security: what the secret protects](#security-what-the-secret-protects)
 5. [Troubleshooting](#troubleshooting)
 6. [Repo layout](#repo-layout)
@@ -167,6 +169,54 @@ Want to try the app before connecting? Open it with `?mock=1` at the end of the 
 - **Apps Script** (`apps-script/`): run `npm test`, then `clasp push`. The 5-minute email job uses the new code at once. The **web API** keeps running the old version until you publish a new one: **Deploy > Manage deployments**, pencil icon, Version: **New version**, **Deploy**. The URL stays the same.
 - **New columns:** add the name to `TX_HEADERS` in `apps-script/Repo.js`, `clasp push`, then run `setupSheet` again. It adds the column at the end without touching your data. See [docs/MODIFY.md](docs/MODIFY.md).
 
+### Upgrading the Sheet to v2
+
+Run this once, after `clasp push` of the v2 code: in the Apps Script editor pick **Migrate.gs**, function **migrateV2**, **Run**, then open **Execution log**.
+
+1. It first checks what needs changing. If nothing does, it stops and changes nothing.
+2. It makes a backup copy of the whole spreadsheet in your Drive, named **Expense Tracker backup YYYY-MM-DD HHmm**, and prints its link in the log (also saved as `last_backup` in Config). If Drive refuses, it copies every tab inside the file as hidden `bak_...` tabs instead. If neither works it stops before changing anything.
+3. It adds the new columns and tabs, renames the two old combined categories (below), and fills the new columns on every row. It never deletes a row and never changes a value that is already there, except the category renames.
+4. Running it again is safe: the second run finds nothing to do.
+
+Category changes it makes:
+
+| Old | New |
+|---|---|
+| Allowance and transfers | **Allowance** (income) |
+| Friends and splits, money in | **Split** (friends paying you back) |
+| Friends and splits, money out | **Friends** |
+
+A payee rule for the old friends category becomes two rules: money in goes to Split, money out goes to Friends. Check those rows once afterwards; a payment to a friend that was really your share of a meal may belong in Food instead.
+
+To undo the whole migration, open the backup copy from the log link and use it instead (or copy its tabs back).
+
+### Data model (v2)
+
+Balances and budget figures are always worked out from the rows below; nothing stores a running total.
+
+**Transactions**, new columns (added at the end, so older columns never move):
+
+| Column | Meaning |
+|---|---|
+| `type` | expense, income or transfer. Filled from `direction` for older rows. |
+| `account` | Spending, YouTrip or Savings. Apple Pay rows use `card_account_map` in Config (default: YouTrip cards go to YouTrip). |
+| `wallet_currency` | The YouTrip wallet the money came out of or went into (the transaction currency by default). |
+| `to_account`, `to_currency`, `to_amount` | The receiving side of a transfer. Blank for anything else. |
+| `exclude_from_budget` | Tick to leave a one-off (for example a flight) out of the monthly budget. |
+
+`amount_sgd` is the SGD value of the row, fixed when the row is saved. For transfers, `account`, `currency` and `amount` describe the sending side.
+
+**New tabs:**
+
+| Tab | Columns | Used for |
+|---|---|---|
+| Accounts | account, currency, tracked, sort | One row per account and wallet currency. Savings is not tracked (it only receives transfers). |
+| BalanceAnchors | id, account, currency, balance, datetime, note, created_at | Real balances you enter; balances are worked out from the latest one plus later rows. |
+| Budgets | month, amount, updated_at | One overall monthly budget. A row applies from its month (YYYY-MM) until the next row. |
+| SplitLinks | id, expense_id, repayment_id, amount_sgd, created_at | Which repayment covers how much of which expense. |
+
+**PayeeRules** gains `direction` (blank, in or out) and, for transfers later, `type` and `to_account`. **Categories** gains the built-in **Split** category, which cannot be renamed or deleted.
+
 ## Security: what the secret protects
 
 The web app is deployed for **Anyone**, which means anyone on the internet who learns the URL can send it requests. The only lock is the secret:
@@ -208,6 +258,7 @@ apps-script/          Code that runs inside Google (pushed with clasp)
   Ingest.js           The 5-minute Gmail job
   Api.js              doGet / doPost JSON API
   Setup.js            setupSheet(): tabs, validation, Summary
+  Migrate.js          migrateV2(): one-off v2 upgrade with backup
   Triggers.js         installTriggers(), setupSecret(), onEdit()
   appsscript.json     Manifest: timezone, scopes, web app settings
 web/                  The iPhone app (static files, no build step)
