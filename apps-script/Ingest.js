@@ -103,6 +103,11 @@ function runIngestion_(opts) {
   fillMissingRows_(table);
   fillFxAmounts_(table);
   try {
+    ensureSummaryCurrent_(cfg);
+  } catch (e) {
+    console.warn('Summary rebuild skipped: ' + e);
+  }
+  try {
     maybeSnapshotRates_(cfg);
   } catch (e) {
     console.warn('Rate snapshot skipped: ' + e); // never let rates stop email import

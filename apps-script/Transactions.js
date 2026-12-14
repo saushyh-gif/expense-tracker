@@ -40,9 +40,18 @@ function insertTransaction_(input, ctx) {
 
   if (findRowByKey_(table, ctx, tx.dedupe_key)) return { status: 'duplicate', tx: null };
 
-  if (!tx.category) tx.category = matchCategory(tx.counterparty, rules, tx.direction);
+  var rule = !tx.category && !input.type ? matchRule(tx.counterparty, rules, tx.direction) : null;
+  if (rule && rule.type !== 'transfer') tx.category = rule.category;
   var v2 = v2Defaults_(tx, input, cfg);
   Object.keys(v2).forEach(function (k) { tx[k] = v2[k]; });
+  if (input.wallet_currency) tx.wallet_currency = String(input.wallet_currency).toUpperCase();
+  ['to_account', 'to_currency', 'to_amount'].forEach(function (k) { if (input[k] !== undefined) tx[k] = input[k]; });
+  if (rule && rule.type === 'transfer') {
+    var tf = transferFromRule_(tx, rule.to_account);
+    Object.keys(tf).forEach(function (k) { tx[k] = tf[k]; });
+  }
+  var fixed = transferConsistency_(tx);
+  Object.keys(fixed).forEach(function (k) { tx[k] = fixed[k]; });
   tx.amount_sgd = sgdAmountFor_(tx, input.amount_sgd, fx);
   if (input.checkDuplicates !== false) {
     tx.dup_of = findLikelyDuplicate(tx, table.rows, { windowMinutes: Number(cfg.dup_window_minutes) || 10 });
@@ -189,18 +198,67 @@ function ensureFxRow_(currency) {
   table.sheet.getRange(rowNum, table.headers.indexOf('note') + 1).setValue('Live rate. Type a number instead to fix the rate.');
 }
 
-/** Gives every uncategorised, non-deleted row matching the pattern this category. Returns count. */
-function applyRuleToUncategorised_(pattern, category) {
+/**
+ * Applies one rule to every uncategorised, non-deleted row it matches (not transfers already).
+ * rule: { pattern, category } or { pattern, type: 'transfer', to_account }, optional direction.
+ * Returns how many rows changed.
+ */
+function applyRuleToUncategorised_(pattern, category, rule) {
+  rule = rule || { pattern: pattern, category: category };
   var table = readTable(TABS.tx);
-  var rules = [{ pattern: pattern, category: category }];
+  var hasV2 = table.headers.indexOf('type') !== -1;
   var now = nowSgtIso();
   var n = 0;
   table.rows.forEach(function (row) {
-    if (row.category || row.deleted === true) return;
-    if (matchCategory(row.counterparty, rules, row.direction)) {
-      writeCells(table, row, { category: category, updated_at: now });
-      n++;
+    if (row.category || row.deleted === true || row.type === 'transfer') return;
+    if (!matchRule(row.counterparty, [rule], row.direction)) return;
+    if (rule.type === 'transfer') {
+      if (!hasV2) return;
+      var patch = transferFromRule_(row, rule.to_account);
+      patch.updated_at = now;
+      writeCells(table, row, patch);
+    } else {
+      writeCells(table, row, { category: rule.category, updated_at: now });
     }
+    n++;
   });
   return n;
+}
+
+/**
+ * A transfer between Spending (or the row's own account) and another account, from a payee
+ * rule: money out goes to otherAccount, money in comes from it. Same currency on both sides.
+ */
+function transferFromRule_(row, otherAccount) {
+  var own = row.account || 'Spending';
+  var cur = String(row.currency || 'SGD').toUpperCase();
+  var amount = Number(row.amount);
+  if (row.direction === 'in') {
+    return { type: 'transfer', category: '', account: otherAccount, wallet_currency: cur, to_account: own, to_currency: cur, to_amount: amount };
+  }
+  return { type: 'transfer', category: '', account: own, wallet_currency: row.wallet_currency || cur, to_account: otherAccount, to_currency: cur, to_amount: amount };
+}
+
+/**
+ * Keeps a row's fields in step with its type. Transfers: no category, a to side (to_amount is
+ * the amount when both sides use one currency), direction "in" only when money arrives in
+ * Spending. Expense and income: no to side, direction from the type. Returns a patch.
+ */
+function transferConsistency_(row) {
+  var p = {};
+  var type = row.type;
+  if (type === 'transfer') {
+    if (row.category) p.category = '';
+    var cur = String(row.currency || 'SGD').toUpperCase();
+    if (!row.to_currency) p.to_currency = cur;
+    var toCur = p.to_currency || String(row.to_currency).toUpperCase();
+    if ((row.to_amount === '' || row.to_amount === undefined || row.to_amount === null) && toCur === cur) p.to_amount = Number(row.amount);
+    var dir = row.to_account === 'Spending' && row.account !== 'Spending' ? 'in' : 'out';
+    if (row.direction !== dir) p.direction = dir;
+  } else if (type === 'expense' || type === 'income') {
+    ['to_account', 'to_currency', 'to_amount'].forEach(function (k) { if (row[k] !== '' && row[k] !== undefined && row[k] !== null) p[k] = ''; });
+    var d = type === 'income' ? 'in' : 'out';
+    if (row.direction !== d) p.direction = d;
+  }
+  return p;
 }

@@ -15,6 +15,8 @@ npm test
 | Change your allowance or the day it resets | App: Settings > Allowance. Or the Config tab. |
 | Always put a payee in a category | Tick "Always use this category" when categorising, or Settings > Payee rules > Add. Patterns are case-insensitive "contains" matches; wrap in slashes for a regular expression, like `/^GRAB\*/`. Rules run top to bottom in the PayeeRules tab, so drag a row up to give it priority. |
 | Map an Apple Pay card to an account | `card_account_map` in Config: one line per card, `card words=Account`, for example `YouTrip=YouTrip`. Accounts are Spending, YouTrip and Savings; other cards go to Spending. |
+| Treat a payee as a transfer (not spending) | Inbox > **To Savings**, or open the row and switch it to Transfer, with "Always ..." ticked. Or Settings > Payee rules > Add and pick "Transfer to or from ...". In the Sheet: PayeeRules row with `type` = transfer and `to_account` = Savings or YouTrip. |
+| Make the Summary tab leave transfers out again after editing it by hand | Run `buildSummary` in the editor. It also rebuilds by itself once after an update that changes its formulas (Config `summary_version`). |
 | One payee, different categories for money in and out | In the PayeeRules tab, add two rows with the same pattern and set `direction` to `in` on one and `out` on the other. Blank means both. |
 | Import older emails | Run `catchUpEmails(90)` from the editor (the number is how many days to look back; without it, `backfill_days` is used). Already imported emails are skipped. |
 | Change how close two captures must be to count as a duplicate | `dup_window_minutes` in Config. |

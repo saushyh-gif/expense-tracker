@@ -48,6 +48,16 @@ export const inRange = (tx, start, end) => { const d = dateOf(tx); return d >= s
 /** Counts towards totals: not deleted and not waiting for a duplicate decision. */
 export const counted = (tx) => !tx.deleted && !tx.dup_of;
 
+/** Money moved between your own accounts: never spending or income. */
+export const isTransfer = (tx) => String(tx.type || '').toLowerCase() === 'transfer';
+
+/** expense, income or transfer (rows from before v2 have no type: use the direction). */
+export function typeOf(tx) {
+  const t = String(tx.type || '').toLowerCase();
+  if (t === 'expense' || t === 'income' || t === 'transfer') return t;
+  return tx.direction === 'in' ? 'income' : 'expense';
+}
+
 /** SGD value, or null while a foreign amount waits for an FX rate. */
 export function sgdOf(tx) {
   const sgd = Number(tx.amount_sgd);
@@ -62,7 +72,7 @@ const round2 = (n) => Math.round(n * 100) / 100;
 export function summarize(txs, start, end) {
   const out = { spent: 0, income: 0, net: 0, byCategory: {}, incomeByCategory: {}, pendingFx: 0, count: 0 };
   for (const tx of txs) {
-    if (!counted(tx) || !inRange(tx, start, end)) continue;
+    if (!counted(tx) || isTransfer(tx) || !inRange(tx, start, end)) continue;
     const v = sgdOf(tx);
     if (v === null) { out.pendingFx++; continue; }
     out.count++;
@@ -130,14 +140,15 @@ function nextDay(d) {
 }
 
 /** Filters for the Transactions screen. */
-export function filterTx(txs, { q = '', month = '', category = '', source = '', direction = '' } = {}) {
+export function filterTx(txs, { q = '', month = '', category = '', source = '', direction = '', type = '' } = {}) {
   const needle = q.trim().toLowerCase();
   return txs.filter((tx) => {
     if (tx.deleted) return false;
     if (month && dateOf(tx).slice(0, 7) !== month) return false;
-    if (category === '__none__' ? tx.category : category && tx.category !== category) return false;
+    if (category === '__none__' ? (tx.category || isTransfer(tx)) : category && tx.category !== category) return false;
     if (source && tx.source !== source) return false;
     if (direction && tx.direction !== direction) return false;
+    if (type && typeOf(tx) !== type) return false;
     if (needle) {
       const hay = `${tx.counterparty} ${tx.category} ${tx.notes} ${tx.amount}`.toLowerCase();
       if (!hay.includes(needle)) return false;
@@ -159,7 +170,7 @@ export function groupByDay(txs) {
     if (!cur || cur.date !== d) { cur = { date: d, items: [], spent: 0, income: 0 }; groups.push(cur); }
     cur.items.push(tx);
     const v = sgdOf(tx) || 0;
-    if (counted(tx)) { if (tx.direction === 'in') cur.income += v; else cur.spent += v; }
+    if (counted(tx) && !isTransfer(tx)) { if (tx.direction === 'in') cur.income += v; else cur.spent += v; }
   }
   return groups;
 }
@@ -186,5 +197,5 @@ export function payeeSuggestions(txs) {
 }
 
 /** Uncategorised, not deleted, not a pending duplicate: the "Needs categorising" inbox. */
-export const needsCategory = (txs) => sortNewestFirst(txs.filter((t) => !t.deleted && !t.category && !t.dup_of));
+export const needsCategory = (txs) => sortNewestFirst(txs.filter((t) => !t.deleted && !t.category && !t.dup_of && !isTransfer(t)));
 export const pendingDuplicates = (txs) => sortNewestFirst(txs.filter((t) => !t.deleted && t.dup_of));

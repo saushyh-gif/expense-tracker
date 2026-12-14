@@ -33,7 +33,9 @@ function apiActions_() {
 }
 
 var READ_ONLY_ACTIONS = ['ping', 'bootstrap'];
-var EDITABLE_TX_FIELDS = ['datetime', 'amount', 'currency', 'direction', 'counterparty', 'category', 'notes', 'amount_sgd'];
+var EDITABLE_TX_FIELDS = ['datetime', 'amount', 'currency', 'direction', 'counterparty', 'category', 'notes', 'amount_sgd',
+  'type', 'account', 'wallet_currency', 'to_account', 'to_currency', 'to_amount', 'exclude_from_budget'];
+var V2_INPUT_FIELDS = ['type', 'account', 'wallet_currency', 'to_account', 'to_currency', 'to_amount', 'exclude_from_budget'];
 var EDITABLE_CONFIG = ['monthly_allowance', 'allowance_reset_day'];
 
 function doGet() {
@@ -173,8 +175,15 @@ function apiAdd_(body) {
     amount_sgd: input.amount_sgd,
     source: 'manual',
     user_edited: true,
+    type: input.type,
+    account: input.account,
+    wallet_currency: input.wallet_currency,
+    to_account: input.to_account,
+    to_currency: input.to_currency,
+    to_amount: input.to_amount === '' || input.to_amount === undefined ? undefined : Number(input.to_amount),
+    exclude_from_budget: input.exclude_from_budget === true,
   });
-  var ruleResult = maybeRemember_(body, input.counterparty, input.category);
+  var ruleResult = maybeRemember_(body, res.tx || input);
   return { tx: publicTx(res.tx), rule: ruleResult };
 }
 
@@ -188,6 +197,17 @@ function apiUpdate_(body) {
   if (patch.datetime !== undefined) patch.datetime = toSgtIso(patch.datetime) || fail_('Invalid date');
   if (patch.amount !== undefined) patch.amount = Math.abs(Number(patch.amount));
   if (patch.currency !== undefined) patch.currency = String(patch.currency).toUpperCase();
+  ['wallet_currency', 'to_currency'].forEach(function (k) { if (patch[k]) patch[k] = String(patch[k]).toUpperCase(); });
+  if (patch.to_amount !== undefined && patch.to_amount !== '') patch.to_amount = Math.abs(Number(patch.to_amount));
+  if (patch.exclude_from_budget !== undefined) patch.exclude_from_budget = patch.exclude_from_budget === true;
+  // Type changes ("Mark as transfer", or back to an expense) keep the other fields in step.
+  var merged = {};
+  Object.keys(row).forEach(function (k) { merged[k] = row[k]; });
+  Object.keys(patch).forEach(function (k) { merged[k] = patch[k]; });
+  if (!merged.type) merged.type = merged.direction === 'in' ? 'income' : 'expense';
+  checkTransfer_(merged);
+  var fixes = transferConsistency_(merged);
+  Object.keys(fixes).forEach(function (k) { patch[k] = fixes[k]; });
   var currency = patch.currency || row.currency || 'SGD';
   var amount = patch.amount !== undefined ? patch.amount : row.amount;
   if (currency === 'SGD') patch.amount_sgd = amount;
@@ -197,7 +217,7 @@ function apiUpdate_(body) {
   patch.user_edited = true;
   patch.updated_at = nowSgtIso();
   writeCells(table, row, patch);
-  var ruleResult = maybeRemember_(body, row.counterparty, row.category);
+  var ruleResult = maybeRemember_(body, row);
   return { tx: publicTx(row), rule: ruleResult };
 }
 
@@ -290,21 +310,32 @@ function apiDeleteCategory_(body) {
 }
 
 function apiSaveRule_(body) {
-  var res = saveRule_(body.pattern, body.category, body.applyToExisting !== false);
+  var res = saveRule_(body.pattern, body.category, body.applyToExisting !== false, body.type === 'transfer' ? { type: 'transfer', to_account: body.to_account } : null);
   return { rules: readRules(), applied: res.applied };
 }
 
-function saveRule_(pattern, category, applyToExisting) {
+/** transfer (optional): { type: 'transfer', to_account } makes a "this payee is a transfer" rule. */
+function saveRule_(pattern, category, applyToExisting, transfer) {
   var p = String(pattern || '').trim() || fail_('Pattern is required');
-  var cat = String(category || '').trim() || fail_('Category is required');
-  if (!findRow(readTable(TABS.categories), 'name', cat)) fail_('Unknown category ' + cat);
+  var cat = '';
+  if (transfer) {
+    if (ACCOUNT_NAMES.indexOf(transfer.to_account) === -1) fail_('Pick the account the money goes to');
+  } else {
+    cat = String(category || '').trim() || fail_('Category is required');
+    if (!findRow(readTable(TABS.categories), 'name', cat)) fail_('Unknown category ' + cat);
+  }
   var table = readTable(TABS.rules);
   var key = normaliseName(p);
   var existing = null;
-  table.rows.forEach(function (r) { if (r.pattern === p || (key && normaliseName(r.pattern) === key && !/^\//.test(p))) existing = r; });
-  if (existing) writeCells(table, existing, { pattern: p, category: cat });
-  else appendObject(table, { pattern: p, category: cat, created_at: nowSgtIso() });
-  return { applied: applyToExisting ? applyRuleToUncategorised_(p, cat) : 0 };
+  table.rows.forEach(function (r) {
+    if (r.direction) return; // direction-specific rules (money in / out) are edited in the Sheet
+    if (r.pattern === p || (key && normaliseName(r.pattern) === key && !/^\//.test(p))) existing = r;
+  });
+  var values = { pattern: p, category: cat, type: transfer ? 'transfer' : '', to_account: transfer ? transfer.to_account : '' };
+  if (existing) writeCells(table, existing, values);
+  else { values.created_at = nowSgtIso(); appendObject(table, values); }
+  var rule = transfer ? { pattern: p, category: '', type: 'transfer', to_account: transfer.to_account } : { pattern: p, category: cat };
+  return { applied: applyToExisting ? applyRuleToUncategorised_(p, cat, rule) : 0 };
 }
 
 function apiDeleteRule_(body) {
@@ -323,13 +354,35 @@ function apiSetConfig_(body) {
   return { key: body.key, value: v };
 }
 
-/** "Always use this category for this payee": saves a rule when the request asks for it. */
-function maybeRemember_(body, counterparty, category) {
-  if (!body.rememberCategory || !counterparty || !category) return null;
-  var pattern = rulePatternFor(counterparty);
+/**
+ * "Always use this for this payee": saves a rule when the request asks for it. For a transfer
+ * the rule says "this payee is a transfer to (or from) that account" instead of a category.
+ */
+function maybeRemember_(body, tx) {
+  if (!body.rememberCategory || !tx || !tx.counterparty) return null;
+  var pattern = rulePatternFor(tx.counterparty);
   if (!pattern) return null;
-  var res = saveRule_(pattern, category, true);
-  return { pattern: pattern, category: category, applied: res.applied };
+  if (tx.type === 'transfer') {
+    var own = tx.direction === 'in' ? tx.to_account : tx.account;
+    var other = tx.direction === 'in' ? tx.account : tx.to_account;
+    if (own !== 'Spending' || ACCOUNT_NAMES.indexOf(other) === -1) return null;
+    var t = saveRule_(pattern, '', true, { type: 'transfer', to_account: other });
+    return { pattern: pattern, type: 'transfer', to_account: other, applied: t.applied };
+  }
+  if (!tx.category) return null;
+  var res = saveRule_(pattern, tx.category, true);
+  return { pattern: pattern, category: tx.category, applied: res.applied };
+}
+
+/** A transfer needs two different wallets and, across currencies, the amount that arrived. */
+function checkTransfer_(t) {
+  if (t.type !== 'transfer') return;
+  if (ACCOUNT_NAMES.indexOf(t.to_account) === -1) fail_('Pick where the money went');
+  var from = (t.account || 'Spending') + '|' + String(t.wallet_currency || t.currency || 'SGD').toUpperCase();
+  var to = t.to_account + '|' + String(t.to_currency || t.currency || 'SGD').toUpperCase();
+  if (from === to) fail_('A transfer needs two different accounts or wallets');
+  var toCur = String(t.to_currency || t.currency || 'SGD').toUpperCase();
+  if (toCur !== String(t.currency || 'SGD').toUpperCase() && !(Number(t.to_amount) > 0)) fail_('Enter the amount that arrived in ' + toCur);
 }
 
 function validateTxInput_(input, isNew) {
@@ -340,6 +393,15 @@ function validateTxInput_(input, isNew) {
   if (input.direction !== undefined && input.direction !== 'in' && input.direction !== 'out') fail_('Direction must be in or out');
   if (input.currency !== undefined && !/^[A-Za-z]{3}$/.test(String(input.currency))) fail_('Currency must be a 3-letter code like SGD');
   if (input.datetime !== undefined && input.datetime !== '' && !toSgtIso(input.datetime)) fail_('Invalid date');
+  if (input.type !== undefined && input.type !== '' && TX_TYPES.indexOf(input.type) === -1) fail_('Type must be expense, income or transfer');
+  ['account', 'to_account'].forEach(function (k) {
+    if (input[k] !== undefined && input[k] !== '' && ACCOUNT_NAMES.indexOf(input[k]) === -1) fail_('Account must be ' + ACCOUNT_NAMES.join(', '));
+  });
+  ['wallet_currency', 'to_currency'].forEach(function (k) {
+    if (input[k] !== undefined && input[k] !== '' && !/^[A-Za-z]{3}$/.test(String(input[k]))) fail_('Currency must be a 3-letter code like SGD');
+  });
+  if (input.to_amount !== undefined && input.to_amount !== '' && !(Number(input.to_amount) > 0)) fail_('The amount that arrived must be above 0');
+  if (isNew && input.type === 'transfer') checkTransfer_(input);
   if (input.category) {
     var known = readCategories().some(function (c) { return c.name === input.category; });
     if (!known) fail_('Unknown category ' + input.category);

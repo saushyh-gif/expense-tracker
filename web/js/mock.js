@@ -1,6 +1,8 @@
 // Demo mode (open the app with ?mock=1). Fake data kept in this browser only,
 // so you can try every screen without connecting to your Sheet.
 
+import { transferPatch } from './money.js';
+
 const KEY = 'et.mockdb';
 const p2 = (n) => String(n).padStart(2, '0');
 
@@ -32,6 +34,8 @@ function seed() {
     tx(2, 16, 1, 120, 'in', 'TUITION PARENT', 'Tuition income', 'dbs_paynow_in'),
     tx(2, 20, 6, 19.2, 'out', 'JOHN TAN', '', 'dbs_paynow_out'),
     tx(3, 2, 54, 0.3, 'out', 'PRINT HUB', '', 'dbs_nets'),
+    tx(2, 22, 10, 100, 'out', 'TRANSFER TO 5879', '', 'dbs_fast_out'),
+    tx(6, 9, 30, 50, 'out', 'YouTrip top-up', '', 'manual', { type: 'transfer', to_account: 'YouTrip', to_currency: 'SGD', to_amount: 50 }),
     tx(4, 11, 0, 1200, 'out', 'LAWSON', 'Travel', 'apple_pay', { currency: 'JPY', amount_sgd: 10.68, notes: 'Card: YouTrip', account: 'YouTrip' }),
     tx(5, 21, 15, 15.98, 'out', 'SPOTIFY', 'Subscriptions', 'manual'),
     tx(6, 9, 0, 300, 'in', 'MUM', 'Allowance', 'dbs_paynow_in'),
@@ -117,6 +121,8 @@ export async function mockApi(action, p) {
       const t = find(p.id);
       Object.assign(t, p.patch, { user_edited: true });
       t.amount = Math.abs(Number(t.amount));
+      if (t.type === 'transfer') { t.category = ''; if (t.to_amount === '' || t.to_amount === undefined) t.to_amount = t.amount; }
+      else { t.to_account = ''; t.to_currency = ''; t.to_amount = ''; t.direction = t.type === 'income' ? 'in' : 'out'; }
       if (t.currency === 'SGD') t.amount_sgd = t.amount;
       out = { tx: t, rule: remember(db, p, t) };
       break;
@@ -146,7 +152,7 @@ export async function mockApi(action, p) {
       db.rules = db.rules.filter((r) => r.category !== p.name);
       out = { categories: db.categories, rules: db.rules };
       break;
-    case 'saveRule': saveRule(db, p.pattern, p.category); out = { rules: db.rules }; break;
+    case 'saveRule': out = { rules: db.rules, applied: saveRule(db, p.pattern, p.category, p.type === 'transfer' ? p.to_account : '') }; break;
     case 'deleteRule': db.rules = db.rules.filter((r) => r.pattern !== p.pattern); out = { rules: db.rules }; break;
     case 'setConfig': db.config[p.key] = Number(p.value); out = { key: p.key, value: Number(p.value) }; break;
     default: fail('unknown_action');
@@ -155,18 +161,30 @@ export async function mockApi(action, p) {
   return { ok: true, ...out };
 }
 
-function saveRule(db, pattern, category) {
+function saveRule(db, pattern, category, transferTo = '') {
   const key = norm(pattern);
-  const existing = db.rules.find((r) => norm(r.pattern) === key);
-  if (existing) existing.category = category; else db.rules.push({ pattern: key || pattern, category });
+  const existing = db.rules.find((r) => norm(r.pattern) === key && !r.direction);
+  const vals = transferTo ? { category: '', type: 'transfer', to_account: transferTo } : { category, type: '', to_account: '' };
+  if (existing) Object.assign(existing, vals); else db.rules.push({ pattern: key || pattern, ...vals });
   let applied = 0;
-  db.transactions.forEach((t) => { if (!t.category && !t.deleted && norm(t.counterparty).includes(key)) { t.category = category; applied++; } });
+  db.transactions.forEach((t) => {
+    if (t.category || t.deleted || t.type === 'transfer' || !norm(t.counterparty).includes(key)) return;
+    if (transferTo) Object.assign(t, transferPatch(t, transferTo)); else t.category = category;
+    applied++;
+  });
   return applied;
 }
 
 function remember(db, p, t) {
-  if (!p.rememberCategory || !t.counterparty || !t.category) return null;
+  if (!p.rememberCategory || !t.counterparty) return null;
   const pattern = norm(t.counterparty);
+  if (t.type === 'transfer') {
+    const other = t.direction === 'in' ? t.account : t.to_account;
+    const own = t.direction === 'in' ? t.to_account : t.account;
+    if (own !== 'Spending') return null;
+    return { pattern, type: 'transfer', to_account: other, applied: saveRule(db, pattern, '', other) };
+  }
+  if (!t.category) return null;
   return { pattern, category: t.category, applied: saveRule(db, pattern, t.category) };
 }
 

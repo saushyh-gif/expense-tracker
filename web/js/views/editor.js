@@ -2,7 +2,8 @@
 // past payees and pre-picks their category, and Save closes the sheet straight away.
 
 import { state, addTx, updateTx, deleteTx } from '../store.js';
-import { payeeSuggestions } from '../stats.js';
+import { payeeSuggestions, typeOf } from '../stats.js';
+import { walletKey, txAccount, txWallet } from '../money.js';
 import { escapeHtml, sgtLocalInputValue, localInputToIso, sourceLabel, money } from '../format.js';
 import { openSheet, toast, errorToast, confirmSheet, withBusy } from '../ui.js';
 
@@ -31,37 +32,68 @@ function chipList(direction, selected) {
     </label>`;
 }
 
+/** Wallets money can come from or go to. Savings only for transfers (it is not tracked). */
+function walletOptions({ withSavings = false } = {}) {
+  const list = (state.accounts || []).filter((a) => a.tracked !== false && a.account !== 'Savings').map((a) => walletKey(a.account, a.currency));
+  if (!list.includes('Spending|SGD')) list.unshift('Spending|SGD');
+  if (withSavings) list.push('Savings|SGD');
+  return list;
+}
+const walletName = (key) => { const [a, c] = key.split('|'); return a === 'YouTrip' ? `YouTrip ${c}` : a; };
+const optionsHtml = (keys, selected) => keys.map((k) => `<option value="${escapeHtml(k)}"${k === selected ? ' selected' : ''}>${escapeHtml(walletName(k))}</option>`).join('');
+const withKey = (list, k) => (list.includes(k) ? list : [...list, k]);
+const keyCur = (k) => k.split('|')[1];
+
 /** Opens the editor. Pass a transaction to edit it; nothing to add a new one. */
 export function openEditor(tx = null, preset = {}) {
   const isNew = !tx;
   const t = tx || { direction: 'out', currency: 'SGD', category: '', counterparty: '', notes: '', ...preset };
   const suggestions = payeeSuggestions(state.transactions);
   const foreign = t.currency && t.currency !== 'SGD';
+  const type0 = preset.type || typeOf(t);
+  const fromKey = walletKey(txAccount(t), txWallet(t));
+  const toKey = t.to_account ? walletKey(t.to_account, t.to_currency || t.currency) : (fromKey === 'Spending|SGD' ? 'Savings|SGD' : 'Spending|SGD');
+  const wallets = withKey(walletOptions(), fromKey);
+  const ends = walletOptions({ withSavings: true });
+  const hasToAmount = t.to_amount !== '' && t.to_amount !== undefined && t.to_amount !== null;
 
   const { el, close } = openSheet({
     title: isNew ? 'Add transaction' : 'Edit transaction',
     body: `
       <form class="editor" novalidate>
-        <div class="seg" role="radiogroup" aria-label="Direction">
-          <label><input type="radio" name="direction" value="out"${t.direction !== 'in' ? ' checked' : ''}><span>Spent</span></label>
-          <label><input type="radio" name="direction" value="in"${t.direction === 'in' ? ' checked' : ''}><span>Received</span></label>
+        <div class="seg seg-3" role="radiogroup" aria-label="Type">
+          <label><input type="radio" name="type" value="expense"${type0 === 'expense' ? ' checked' : ''}><span>Expense</span></label>
+          <label><input type="radio" name="type" value="income"${type0 === 'income' ? ' checked' : ''}><span>Income</span></label>
+          <label><input type="radio" name="type" value="transfer"${type0 === 'transfer' ? ' checked' : ''}><span>Transfer</span></label>
         </div>
         <label class="amount-field">
           <span class="amount-prefix" data-prefix>${foreign ? escapeHtml(t.currency) : 'S$'}</span>
           <input name="amount" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Amount" value="${t.amount ? escapeHtml(t.amount) : ''}">
         </label>
+        <div class="row2" data-show="transfer">
+          <label class="field"><span>From</span><select name="from">${optionsHtml(withKey(ends, fromKey), fromKey)}</select></label>
+          <label class="field"><span>To</span><select name="to">${optionsHtml(withKey(ends, toKey), toKey)}</select></label>
+        </div>
+        <label class="field" data-to-amount hidden>
+          <span data-to-amount-label>Amount that arrived</span>
+          <input name="to_amount" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${hasToAmount ? escapeHtml(t.to_amount) : ''}">
+        </label>
+        <label class="field" data-show="expense income" data-wallet-field>
+          <span data-wallet-label>Paid from</span>
+          <select name="wallet">${optionsHtml(wallets, fromKey)}</select>
+        </label>
         <label class="field">
-          <span>Payee or description</span>
+          <span data-payee-label>Payee or description</span>
           <input name="counterparty" list="payee-list" autocomplete="off" autocapitalize="words" placeholder="e.g. Chicken rice" value="${escapeHtml(t.counterparty)}">
           <datalist id="payee-list">${suggestions.slice(0, 60).map((s) => `<option value="${escapeHtml(s.name)}">`).join('')}</datalist>
         </label>
-        <fieldset class="field">
+        <fieldset class="field" data-show="expense income">
           <legend>Category</legend>
-          <div class="chips" data-chips>${chipList(t.direction, t.category)}</div>
+          <div class="chips" data-chips>${chipList(type0 === 'income' ? 'in' : 'out', t.category)}</div>
         </fieldset>
         <label class="check">
           <input type="checkbox" name="remember">
-          <span>Always use this category for this payee</span>
+          <span data-remember-label>Always use this category for this payee</span>
         </label>
         <label class="field">
           <span>Date and time</span>
@@ -92,57 +124,105 @@ export function openEditor(tx = null, preset = {}) {
   });
 
   const form = el.querySelector('form');
-  const amount = form.elements.amount;
+  const f = form.elements;
   const errorEl = form.querySelector('[data-error]');
   let categoryTouched = !isNew;
+  let currencyTouched = !isNew && String(t.currency || 'SGD').toUpperCase() !== txWallet(t);
+  const curType = () => f.type.value;
 
-  // Focus inside the tap that opened the sheet, so iOS shows the keyboard.
-  if (isNew) amount.focus();
-
-  form.addEventListener('change', (e) => {
-    if (e.target.name === 'direction') {
-      const current = form.elements.category.value;
-      form.querySelector('[data-chips]').innerHTML = chipList(e.target.value, current);
-    }
-    if (e.target.name === 'category') categoryTouched = true;
-  });
-
-  form.elements.counterparty.addEventListener('input', () => {
-    if (categoryTouched) return;
-    const guess = predictCategory(form.elements.counterparty.value, suggestions);
-    const radio = [...form.querySelectorAll('input[name="category"]')].find((r) => r.value === guess);
-    if (guess && radio) radio.checked = true;
-    else if (guess) {
-      form.querySelector('[data-chips]').innerHTML = chipList(form.elements.direction.value, guess);
-    }
-  });
-
-  form.elements.currency.addEventListener('input', () => {
-    const cur = form.elements.currency.value.trim().toUpperCase();
+  const showCurrency = (cur) => {
     form.querySelector('[data-prefix]').textContent = !cur || cur === 'SGD' ? 'S$' : cur;
     form.querySelector('[data-sgd]').hidden = !cur || cur === 'SGD';
+  };
+  const setCurrency = (cur) => { f.currency.value = cur; showCurrency(cur); };
+
+  // Shows the parts that fit the type and keeps the labels in step.
+  const sync = () => {
+    const type = curType();
+    const transfer = type === 'transfer';
+    form.querySelectorAll('[data-show]').forEach((n) => { n.hidden = !n.dataset.show.split(' ').includes(type); });
+    // One wallet only (just Spending): no need to ask where the money came from.
+    if (wallets.length < 2) form.querySelector('[data-wallet-field]').hidden = true;
+    if (transfer) setCurrency(keyCur(f.from.value));
+    else if (!currencyTouched) setCurrency(keyCur(f.wallet.value));
+    const toCur = keyCur(f.to.value);
+    form.querySelector('[data-to-amount]').hidden = !(transfer && toCur !== keyCur(f.from.value));
+    form.querySelector('[data-to-amount-label]').textContent = `Amount that arrived (${toCur})`;
+    form.querySelector('[data-wallet-label]').textContent = type === 'income' ? 'Paid into' : 'Paid from';
+    form.querySelector('[data-payee-label]').textContent = transfer ? 'Description (optional)' : 'Payee or description';
+    f.counterparty.placeholder = transfer ? 'e.g. Top up for Tokyo' : 'e.g. Chicken rice';
+    form.querySelector('[data-remember-label]').textContent = transfer ? 'Always treat this payee as a transfer' : 'Always use this category for this payee';
+    f.currency.readOnly = transfer;
+  };
+  sync();
+
+  // Focus inside the tap that opened the sheet, so iOS shows the keyboard.
+  if (isNew) f.amount.focus();
+
+  form.addEventListener('change', (e) => {
+    if (e.target.name === 'type' && e.target.value !== 'transfer') {
+      form.querySelector('[data-chips]').innerHTML = chipList(e.target.value === 'income' ? 'in' : 'out', f.category.value);
+    }
+    if (e.target.name === 'category') categoryTouched = true;
+    if (['type', 'from', 'to', 'wallet'].includes(e.target.name)) sync();
+  });
+
+  f.counterparty.addEventListener('input', () => {
+    if (categoryTouched || curType() === 'transfer') return;
+    const guess = predictCategory(f.counterparty.value, suggestions);
+    const radio = [...form.querySelectorAll('input[name="category"]')].find((r) => r.value === guess);
+    if (guess && radio) radio.checked = true;
+    else if (guess) form.querySelector('[data-chips]').innerHTML = chipList(curType() === 'income' ? 'in' : 'out', guess);
+  });
+
+  f.currency.addEventListener('input', () => {
+    currencyTouched = true;
+    showCurrency(f.currency.value.trim().toUpperCase());
   });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const f = form.elements;
+    const type = curType();
     const value = Number(String(f.amount.value).replace(/[, ]/g, ''));
     const currency = (f.currency.value.trim() || 'SGD').toUpperCase();
     const showError = (m) => { errorEl.textContent = m; errorEl.hidden = false; };
     if (!(value > 0)) return showError('Enter an amount above 0.');
     if (!/^[A-Z]{3}$/.test(currency)) return showError('Currency must be 3 letters, like SGD or JPY.');
-    const category = f.category.value;
+    const category = type === 'transfer' ? '' : f.category.value;
     const remember = f.remember.checked;
-    if (remember && (!category || !f.counterparty.value.trim())) return showError('Pick a payee and a category to remember them together.');
+    if (remember && !f.counterparty.value.trim()) return showError('Type a payee to remember.');
+    if (remember && type !== 'transfer' && !category) return showError('Pick a payee and a category to remember them together.');
     const data = {
       amount: Math.round(value * 100) / 100,
-      direction: f.direction.value,
+      type,
       counterparty: f.counterparty.value.trim(),
       category,
       datetime: localInputToIso(f.datetime.value) || localInputToIso(sgtLocalInputValue()),
       currency,
       notes: f.notes.value.trim(),
     };
+    if (type === 'transfer') {
+      const [fromAcc, fromCur] = f.from.value.split('|');
+      const [toAcc, toCur] = f.to.value.split('|');
+      if (f.from.value === f.to.value) return showError('Pick two different accounts.');
+      if (remember && fromAcc !== 'Spending' && toAcc !== 'Spending') return showError('Payee rules only work for transfers in or out of Spending.');
+      let toAmount = data.amount;
+      if (toCur !== fromCur) {
+        toAmount = Number(String(f.to_amount.value).replace(/[, ]/g, ''));
+        if (!(toAmount > 0)) return showError(`Enter the amount that arrived in ${toCur}.`);
+      }
+      Object.assign(data, {
+        account: fromAcc,
+        wallet_currency: fromCur,
+        to_account: toAcc,
+        to_currency: toCur,
+        to_amount: Math.round(toAmount * 100) / 100,
+        direction: toAcc === 'Spending' && fromAcc !== 'Spending' ? 'in' : 'out',
+      });
+    } else {
+      const [acc, wcur] = f.wallet.value.split('|');
+      Object.assign(data, { account: acc, wallet_currency: wcur, to_account: '', to_currency: '', to_amount: '', direction: type === 'income' ? 'in' : 'out' });
+    }
     if (currency !== 'SGD' && f.amount_sgd.value.trim()) data.amount_sgd = Number(f.amount_sgd.value);
 
     if (isNew) {
@@ -151,14 +231,15 @@ export function openEditor(tx = null, preset = {}) {
       toast(res.queued ? 'Saved on this phone. It will sync when you are online.' : `Saved ${money(data.amount, currency)}`);
       return;
     }
+    const before = { ...t, type: typeOf(t), account: txAccount(t), wallet_currency: txWallet(t) };
     const patch = {};
-    for (const k of Object.keys(data)) if (String(data[k] ?? '') !== String(t[k] ?? '')) patch[k] = data[k];
+    for (const k of Object.keys(data)) if (String(data[k] ?? '') !== String(before[k] ?? '')) patch[k] = data[k];
     if (!Object.keys(patch).length && !remember) { close(); return; }
     await withBusy(form.querySelector('[type="submit"]'), async () => {
       try {
         await updateTx(t.id, patch, { rememberCategory: remember });
         close();
-        toast('Saved');
+        toast(patch.type === 'transfer' ? 'Marked as a transfer' : 'Saved');
       } catch (err) {
         showError(err.message);
       }

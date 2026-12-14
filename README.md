@@ -157,7 +157,8 @@ Want to try the app before connecting? Open it with `?mock=1` at the end of the 
 - **Add something in under 10 seconds:** tap **+**, type the amount (the keypad opens straight away), type the first letters of the payee (past payees are suggested and their usual category is picked for you), tap **Save**.
 - **Accounts:** tap **Update balance** and type what your DBS/POSB or YouTrip app shows. From then on the balance is that number plus every transaction after it, and the app tells you how far off it was ("You were S$12.30 off"). Do it whenever you like; History shows each update. **+ Add wallet** adds a YouTrip currency. The total converts YouTrip wallets to SGD with rates taken once a day, so it is approximate. Savings is not tracked.
 - **Home account:** the card at the top of Home shows one account. Tap its name to pick another, or All accounts for the total. The choice is kept on the phone.
-- **Inbox:** bank alerts from unknown payees land here without a category. Tap a category chip once. Tick "Always use this for ..." first to create a payee rule, which also categorises any other waiting items from the same payee.
+- **Inbox:** bank alerts from unknown payees land here without a category. Tap a category chip once. Tick "Always use this for ..." first to create a payee rule, which also categorises any other waiting items from the same payee. Money you moved to your own account (for example the FAST transfers to Savings) gets **To Savings** or **To YouTrip** instead: it becomes a transfer.
+- **Transfers:** money between your own accounts (Spending, YouTrip wallets, Savings) is never spending or income, so it stays out of every total and only moves balances. Add one with **+ > Transfer** (pick From and To; when the currencies differ, also type the amount that arrived, for example S$100 became JPY 11,250). To fix an existing row, open it and switch it to **Transfer**. Tick "Always treat this payee as a transfer" to make the next ones automatic. Transactions > **Transfers** lists them.
 - **Possible duplicates** (for example you typed a purchase and Apple Pay also captured it) wait in the Inbox and are left out of totals until you choose.
 - **Edit or delete:** tap any transaction. Swipe left on a row to delete. Every delete has **Undo**, and deletes are soft: the row stays in the Sheet with `deleted` = TRUE.
 - **Pull down** on any screen to refresh.
@@ -219,7 +220,7 @@ Balances and budget figures are always worked out from the rows below; nothing s
 | Budgets | month, amount, updated_at | One overall monthly budget. A row applies from its month (YYYY-MM) until the next row. |
 | SplitLinks | id, expense_id, repayment_id, amount_sgd, created_at | Which repayment covers how much of which expense. |
 
-**PayeeRules** gains `direction` (blank, in or out) and, for transfers later, `type` and `to_account`. **Categories** gains the built-in **Split** category, which cannot be renamed or deleted.
+**PayeeRules** gains `direction` (blank, in or out), `type` and `to_account`: a row with type `transfer` and to_account `Savings` turns matching money out into a transfer to Savings (and money in into a transfer from Savings) instead of giving it a category. **Categories** gains the built-in **Split** category, which cannot be renamed or deleted.
 
 ## Security: what the secret protects
 

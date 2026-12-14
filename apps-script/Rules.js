@@ -1,6 +1,8 @@
 /**
  * Rules.js
- * Pure payee-rule matching. A rule is { pattern, category, direction? }.
+ * Pure payee-rule matching. A rule is { pattern, category, direction?, type?, to_account? }.
+ *  - type 'transfer' with to_account makes matching rows transfers (for example your own
+ *    Savings account) instead of giving them a category.
  *  - direction 'in' or 'out' limits a rule to money received or sent (blank: both), so one
  *    friend can map to Split when they pay you and Friends when you pay them.
  *  - Plain pattern: case-insensitive "contains" match, ignoring punctuation and words
@@ -10,18 +12,26 @@
  * Depends on normaliseName() from Dedupe.js (shared global scope in Apps Script).
  */
 
-function matchCategory(counterparty, rules, direction) {
+function matchRule(counterparty, rules, direction) {
   var raw = String(counterparty || '');
-  if (!raw.trim() || !rules) return '';
+  if (!raw.trim() || !rules) return null;
   var norm = normaliseName(raw);
   for (var i = 0; i < rules.length; i++) {
     var rule = rules[i];
-    if (!rule || !rule.pattern || !rule.category) continue;
+    if (!rule || !rule.pattern) continue;
+    var isTransfer = rule.type === 'transfer' && rule.to_account;
+    if (!rule.category && !isTransfer) continue;
     if (rule.active === false) continue;
     if (direction && rule.direction && rule.direction !== direction) continue;
-    if (ruleMatches_(String(rule.pattern), raw, norm)) return String(rule.category);
+    if (ruleMatches_(String(rule.pattern), raw, norm)) return rule;
   }
-  return '';
+  return null;
+}
+
+/** The category a payee rule gives, or '' (transfer rules give no category). */
+function matchCategory(counterparty, rules, direction) {
+  var rule = matchRule(counterparty, rules, direction);
+  return rule && rule.type !== 'transfer' ? String(rule.category || '') : '';
 }
 
 function ruleMatches_(pattern, raw, norm) {

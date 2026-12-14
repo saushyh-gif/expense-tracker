@@ -9,6 +9,13 @@ import { downloadCsv } from './transactions.js';
 
 const PALETTE = ['#F97316', '#3B82F6', '#22C55E', '#EC4899', '#A855F7', '#6366F1', '#14B8A6', '#16A34A', '#0EA5E9', '#F59E0B', '#EF4444', '#6B7280'];
 
+const TRANSFER_TARGETS = ['Savings', 'YouTrip'];
+
+function ruleTarget(r) {
+  const dir = r.direction === 'in' ? ' (money in)' : r.direction === 'out' ? ' (money out)' : '';
+  return (r.type === 'transfer' ? `Transfer: ${r.to_account}` : r.category) + dir;
+}
+
 export function renderSettings(view) {
   const c = state.config;
   const conn = getConnection();
@@ -38,11 +45,11 @@ export function renderSettings(view) {
 
     <section class="card card-flush">
       <div class="card-head"><h2 class="card-title">Payee rules</h2><button type="button" class="link-btn" data-add-rule>Add</button></div>
-      <p class="hint pad">A payee containing the pattern gets the category automatically. Rules are checked top to bottom.</p>
+      <p class="hint pad">A payee containing the pattern gets the category automatically, or becomes a transfer to one of your accounts. Rules are checked top to bottom.</p>
       <ul class="settings-list">
         ${state.rules.length ? state.rules.map((r) => `
           <li class="settings-row static">
-            <span><code>${escapeHtml(r.pattern)}</code> <span class="muted">→ ${escapeHtml(r.category)}</span></span>
+            <span><code>${escapeHtml(r.pattern)}</code> <span class="muted">→ ${escapeHtml(ruleTarget(r))}</span></span>
             <button type="button" class="link-btn danger" data-del-rule="${escapeHtml(r.pattern)}" aria-label="Delete rule ${escapeHtml(r.pattern)}">Delete</button>
           </li>`).join('') : '<li class="settings-row static muted">No rules yet. Tick "Always use this category" when you categorise something.</li>'}
       </ul>
@@ -160,7 +167,7 @@ function openRule() {
     body: `
       <form class="editor" novalidate>
         <label class="field"><span>Payee contains</span><input name="pattern" autocapitalize="characters" placeholder="e.g. GRAB or KOPI CORNER"></label>
-        <label class="field"><span>Category</span><select name="category">${categoryOptions(state.categories, '', { includeBlank: false })}</select></label>
+        <label class="field"><span>Category</span><select name="category">${categoryOptions(state.categories, '', { includeBlank: false })}<optgroup label="Not spending: a transfer">${TRANSFER_TARGETS.map((a) => `<option value="transfer:${a}">Transfer to or from ${a}</option>`).join('')}</optgroup></select></label>
         <p class="hint">Tip: wrap a pattern in slashes for a regular expression, like /^GRAB\\*/.</p>
         <p class="form-error" data-error hidden></p>
         <button class="btn btn-primary btn-block btn-lg" type="submit">Save rule</button>
@@ -175,7 +182,10 @@ function openRule() {
     if (!pattern) { err.textContent = 'Type part of the payee name.'; err.hidden = false; return; }
     await withBusy(form.querySelector('[type="submit"]'), async () => {
       try {
-        const res = await saveRule(pattern, form.elements.category.value);
+        const choice = form.elements.category.value;
+        const res = choice.startsWith('transfer:')
+          ? await saveRule(pattern, '', { type: 'transfer', to_account: choice.slice(9) })
+          : await saveRule(pattern, choice);
         close();
         toast(res.applied ? `Rule saved and applied to ${res.applied} transaction${res.applied > 1 ? 's' : ''}` : 'Rule saved');
       } catch (ex) { err.textContent = ex.message; err.hidden = false; }

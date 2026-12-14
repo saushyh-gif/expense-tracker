@@ -1,17 +1,17 @@
-// Transactions: search, filters (month, category, source, direction), grouped by day.
+// Transactions: search, filters (month, category, source, type), grouped by day.
 // Tap a row to edit; swipe left (or open it) to delete, with Undo.
 
 import { state } from '../store.js';
-import { filterTx, groupByDay, monthsPresent } from '../stats.js';
+import { filterTx, groupByDay, monthsPresent, isTransfer } from '../stats.js';
 import { escapeHtml, money, monthLabel, dayLabel, SOURCE_LABELS } from '../format.js';
 import { txRow, emptyState, bindTxList } from './components.js';
 import { openEditor, deleteWithUndo } from './editor.js';
 import { toCsv } from '../csv.js';
 
-let filters = { q: '', month: '', category: '', source: '', direction: '' };
+let filters = { q: '', month: '', category: '', source: '', direction: '', type: '' };
 
 export function setFiltersFromHash(params) {
-  filters = { q: '', month: '', category: '', source: '', direction: '' };
+  filters = { q: '', month: '', category: '', source: '', direction: '', type: '' };
   for (const k of Object.keys(filters)) if (params.get(k)) filters[k] = params.get(k);
 }
 
@@ -34,10 +34,11 @@ export function renderTransactions(view) {
           <option value="">All sources</option>
           ${Object.entries(SOURCE_LABELS).map(([k, v]) => `<option value="${k}"${k === filters.source ? ' selected' : ''}>${v}</option>`).join('')}
         </select>
-        <select data-f="direction" aria-label="Direction">
-          <option value="">In and out</option>
-          <option value="out"${filters.direction === 'out' ? ' selected' : ''}>Spent</option>
-          <option value="in"${filters.direction === 'in' ? ' selected' : ''}>Received</option>
+        <select data-f="type" aria-label="Type">
+          <option value="">All types</option>
+          <option value="expense"${filters.type === 'expense' ? ' selected' : ''}>Expenses</option>
+          <option value="income"${filters.type === 'income' ? ' selected' : ''}>Income</option>
+          <option value="transfer"${filters.type === 'transfer' ? ' selected' : ''}>Transfers</option>
         </select>
       </div>
     </div>
@@ -46,8 +47,9 @@ export function renderTransactions(view) {
   const results = view.querySelector('[data-results]');
   const draw = () => {
     const list = filterTx(state.transactions, filters);
-    const spent = list.filter((t) => t.direction === 'out' && !t.dup_of).reduce((s, t) => s + (Number(t.amount_sgd) || (t.currency === 'SGD' ? Number(t.amount) : 0)), 0);
-    const income = list.filter((t) => t.direction === 'in' && !t.dup_of).reduce((s, t) => s + (Number(t.amount_sgd) || (t.currency === 'SGD' ? Number(t.amount) : 0)), 0);
+    const money_ = list.filter((t) => !isTransfer(t));
+    const spent = money_.filter((t) => t.direction === 'out' && !t.dup_of).reduce((s, t) => s + (Number(t.amount_sgd) || (t.currency === 'SGD' ? Number(t.amount) : 0)), 0);
+    const income = money_.filter((t) => t.direction === 'in' && !t.dup_of).reduce((s, t) => s + (Number(t.amount_sgd) || (t.currency === 'SGD' ? Number(t.amount) : 0)), 0);
     const active = Object.values(filters).some(Boolean);
     results.innerHTML = `
       <div class="results-bar">

@@ -2,8 +2,31 @@
 
 import { escapeHtml, txMoney, timeLabel, sourceLabel, money, shortDate } from '../format.js';
 import { categoryByName } from '../store.js';
+import { isTransfer } from '../stats.js';
+import { transferLabel } from '../money.js';
+
+/** A transfer between your own accounts: no category, no sign, shows where it went. */
+function transferRow(t, showDate) {
+  const cross = t.to_currency && t.to_currency !== t.currency && t.to_amount !== '' && t.to_amount !== undefined;
+  return `
+    <li class="tx tx-transfer" data-id="${escapeHtml(t.id)}">
+      <button type="button" class="tx-delete" data-delete="${escapeHtml(t.id)}" aria-label="Delete transfer">Delete</button>
+      <div class="tx-swipe">
+        <button type="button" class="tx-main" data-edit="${escapeHtml(t.id)}">
+          <i class="dot dot-lg dot-transfer" aria-hidden="true"></i>
+          <span class="tx-text">
+            <span class="tx-name">${escapeHtml(t.counterparty || 'Transfer')}</span>
+            <span class="tx-sub">${escapeHtml(transferLabel(t))} · ${showDate ? `${shortDate(t.datetime)} ` : ''}${escapeHtml(timeLabel(t.datetime || '0000-00-00T00:00'))}</span>
+            <span class="tx-badges"><span class="badge">Transfer</span>${t._pending ? '<span class="badge">Not synced</span>' : ''}${t.dup_of ? '<span class="badge badge-warn">Duplicate?</span>' : ''}</span>
+          </span>
+          <span class="tx-amt amt-transfer">${escapeHtml(money(Number(t.amount), t.currency || 'SGD'))}${cross ? `<span class="tx-sub2">${escapeHtml(money(Number(t.to_amount), t.to_currency))}</span>` : ''}</span>
+        </button>
+      </div>
+    </li>`;
+}
 
 export function txRow(t, { showDate = false } = {}) {
+  if (isTransfer(t)) return transferRow(t, showDate);
   const cat = categoryByName(t.category);
   const colour = cat ? cat.colour : 'var(--muted-dot)';
   const foreignSgd = t.currency && t.currency !== 'SGD'

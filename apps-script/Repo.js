@@ -206,11 +206,15 @@ function readCategories() {
 
 function readRules() {
   return readTable(TABS.rules).rows
-    .filter(function (r) { return r.pattern && r.category; })
+    .filter(function (r) { return r.pattern && (r.category || (String(r.type).toLowerCase() === 'transfer' && r.to_account)); })
     .map(function (r) {
-      var rule = { pattern: r.pattern, category: r.category };
+      var rule = { pattern: r.pattern, category: r.category || '' };
       var dir = String(r.direction || '').trim().toLowerCase();
       if (dir === 'in' || dir === 'out') rule.direction = dir;
+      if (String(r.type || '').toLowerCase() === 'transfer' && ACCOUNT_NAMES.indexOf(r.to_account) !== -1) {
+        rule.type = 'transfer';
+        rule.to_account = r.to_account;
+      }
       return rule;
     });
 }

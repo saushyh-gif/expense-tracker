@@ -46,6 +46,8 @@ var CONFIG_DEFAULTS = [
 var SEED_FX = ['USD', 'JPY', 'KRW', 'MYR', 'THB', 'EUR', 'GBP', 'AUD', 'CNY', 'HKD', 'TWD', 'IDR'];
 
 var SUMMARY_MONTHS = 12;
+// Bump when buildSummary's formulas change; the 5-minute job then rebuilds the Summary tab once.
+var SUMMARY_VERSION = 2;
 
 function setupSheet() {
   var ss = spreadsheet_();
@@ -197,9 +199,11 @@ function buildSummary() {
   var budgetCol = colLetter_(SUMMARY_MONTHS + 2);
   var width = SUMMARY_MONTHS + 2;
 
+  // Transfers between your own accounts are neither spending nor income.
+  var notTransfer = t.type ? ',' + T('type') + ',"<>transfer"' : '';
   var sumifs = function (categoryCriterion, direction, col) {
     return '=SUMIFS(' + T('amount_sgd') + ',' + T('category') + ',' + categoryCriterion + ',' + T('direction') + ',"' + direction + '",' +
-      T('deleted') + ',FALSE,' + T('dup_of') + ',"",' + T('datetime') + ',">="&' + col + '$1,' + T('datetime') + ',"<"&EDATE(' + col + '$1,1))';
+      T('deleted') + ',FALSE,' + T('dup_of') + ',""' + notTransfer + ',' + T('datetime') + ',">="&' + col + '$1,' + T('datetime') + ',"<"&EDATE(' + col + '$1,1))';
   };
 
   var rows = [];
@@ -273,7 +277,16 @@ function buildSummary() {
         .build(),
     ]);
   }
+  if (t.type) setConfigValue('summary_version', SUMMARY_VERSION);
   return rows.length;
+}
+
+/** Rebuilds the Summary tab once after an update changed its formulas. */
+function ensureSummaryCurrent_(cfg) {
+  if (!spreadsheet_().getSheetByName(TABS.tx) || headerMap_(tab_(TABS.tx)).type === undefined) return false;
+  if (Number((cfg || readConfig()).summary_version) >= SUMMARY_VERSION) return false;
+  buildSummary();
+  return true;
 }
 
 function removeEmptyDefaultSheet_(ss) {

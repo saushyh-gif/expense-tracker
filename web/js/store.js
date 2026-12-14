@@ -142,7 +142,7 @@ export async function updateTx(id, patch, { rememberCategory = false } = {}) {
     replaceTx(res.tx);
     persist();
     emit();
-    if (res.rule && res.rule.applied) await refresh();
+    if (res.rule) await refresh(); // new rule (and any rows it changed)
     return res;
   } catch (e) {
     replaceTx(before);
@@ -201,8 +201,9 @@ export async function deleteCategory(name, reassignTo) {
   await refresh();
 }
 
-export async function saveRule(pattern, category) {
-  const res = await call('saveRule', { pattern, category, applyToExisting: true });
+/** transfer (optional): { type: 'transfer', to_account } for "this payee is a transfer". */
+export async function saveRule(pattern, category, transfer = null) {
+  const res = await call('saveRule', { pattern, category, applyToExisting: true, ...(transfer || {}) });
   state.rules = res.rules;
   if (res.applied) await refresh(); else { persist(); emit(); }
   return res;

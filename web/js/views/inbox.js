@@ -6,6 +6,10 @@ import { escapeHtml, txMoney, shortDate, timeLabel, sourceLabel } from '../forma
 import { emptyState } from './components.js';
 import { toast, errorToast } from '../ui.js';
 import { openEditor } from './editor.js';
+import { transferPatch } from '../money.js';
+
+/** Your own accounts a Spending row can be a transfer to (money out) or from (money in). */
+const transferTargets = () => ['Savings', ...((state.accounts || []).some((a) => a.account === 'YouTrip' && a.tracked !== false) ? ['YouTrip'] : [])];
 
 function miniRow(t, label) {
   if (!t) return '<p class="hint">The other entry was removed.</p>';
@@ -47,6 +51,7 @@ export function renderInbox(view) {
       </button>
       <div class="chips chips-tap">
         ${cats.map((c) => `<button type="button" class="chip-btn" data-cat="${escapeHtml(c.name)}"><i class="dot" style="background:${escapeHtml(c.colour)}"></i>${escapeHtml(c.name)}</button>`).join('')}
+        ${(t.account || 'Spending') === 'Spending' ? transferTargets().map((a) => `<button type="button" class="chip-btn chip-transfer" data-transfer="${a}">${t.direction === 'in' ? 'From' : 'To'} ${a}</button>`).join('') : ''}
       </div>
       ${t.counterparty ? `<label class="check check-sm"><input type="checkbox" data-remember> <span>Always use this for ${escapeHtml(t.counterparty)}</span></label>` : ''}
     </article>`;
@@ -80,6 +85,20 @@ export function renderInbox(view) {
         const res = await updateTx(id, { category: b.dataset.cat }, { rememberCategory: remember });
         const extra = res && res.rule && res.rule.applied ? ` and ${res.rule.applied} more` : '';
         toast(`${b.dataset.cat}${extra}${remember ? ', rule saved' : ''}`);
+      } catch (e) {
+        card.classList.remove('leaving');
+        errorToast(e);
+      }
+    }));
+    card.querySelectorAll('[data-transfer]').forEach((b) => b.addEventListener('click', async () => {
+      const t = state.transactions.find((x) => x.id === id);
+      if (!t) return;
+      const remember = card.querySelector('[data-remember]')?.checked || false;
+      card.classList.add('leaving');
+      try {
+        const res = await updateTx(id, transferPatch(t, b.dataset.transfer), { rememberCategory: remember });
+        const extra = res && res.rule && res.rule.applied ? ` and ${res.rule.applied} more` : '';
+        toast(`Transfer ${t.direction === 'in' ? 'from' : 'to'} ${b.dataset.transfer}${extra}${remember ? ', rule saved' : ''}`);
       } catch (e) {
         card.classList.remove('leaving');
         errorToast(e);

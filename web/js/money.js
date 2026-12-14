@@ -146,3 +146,22 @@ export function savingsMoved(txs, start, end) {
   }
   return r2(net);
 }
+
+/**
+ * The fields that turn a Spending row into a transfer with another account ("Mark as transfer",
+ * transfer payee rules). Money out goes to `other`; money in came from it. Same currency both sides.
+ */
+export function transferPatch(tx, other) {
+  const cur = String(tx.currency || 'SGD').toUpperCase();
+  const amount = Number(tx.amount);
+  if (tx.direction === 'in') {
+    return { type: 'transfer', category: '', account: other, wallet_currency: cur, to_account: txAccount(tx), to_currency: cur, to_amount: amount, direction: 'in' };
+  }
+  return { type: 'transfer', category: '', account: txAccount(tx), wallet_currency: txWallet(tx), to_account: other, to_currency: cur, to_amount: amount, direction: 'out' };
+}
+
+/** "Spending → Savings", "YouTrip SGD → YouTrip JPY" for a transfer row. */
+export function transferLabel(tx) {
+  const name = (account, cur) => (account === 'YouTrip' ? `YouTrip ${cur}` : account);
+  return `${name(txAccount(tx), txWallet(tx))} → ${name(tx.to_account || '?', String(tx.to_currency || tx.currency || 'SGD').toUpperCase())}`;
+}
