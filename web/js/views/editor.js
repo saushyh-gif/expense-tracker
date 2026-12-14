@@ -255,6 +255,8 @@ export function openEditor(tx = null, preset = {}) {
       close();
       const res = await addTx(data, { rememberCategory: remember });
       toast(res.queued ? 'Saved on this phone. It will sync when you are online.' : `Saved ${money(data.amount, currency)}`);
+      // A friend's repayment: go straight to what it pays back (the sheet can be skipped).
+      if (res.tx && isSplitRepayment(res.tx)) openLinkSheet(res.tx);
       return;
     }
     const before = { ...t, type: typeOf(t), account: txAccount(t), wallet_currency: txWallet(t), exclude_from_budget: t.exclude_from_budget === true };
@@ -276,6 +278,8 @@ export function openEditor(tx = null, preset = {}) {
         close();
         const trimmed = res && res.removedLinks ? res.removedLinks.length : 0;
         toast(trimmed ? `Saved. ${trimmed} split link${trimmed > 1 ? 's' : ''} changed.` : patch.type === 'transfer' ? 'Marked as a transfer' : 'Saved');
+        const saved = (res && res.tx) || state.transactions.find((x) => x.id === t.id);
+        if (patch.category === 'Split' && saved && isSplitRepayment(saved) && (unlinkedOf(saved, splitIdx()) || 0) > 0) openLinkSheet(saved);
       } catch (err) {
         showError(err.message);
       }

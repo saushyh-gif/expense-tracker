@@ -4,7 +4,7 @@ import { state, subscribe, loadCache, refresh, flushOutbox, onBackgroundFailure,
 import { needsLinking } from './money.js';
 import { isConnected, isMock } from './api.js';
 import { needsCategory, pendingDuplicates } from './stats.js';
-import { relativeTime } from './format.js';
+import { relativeTime, escapeHtml } from './format.js';
 import { toast, errorToast } from './ui.js';
 import { renderHome } from './views/home.js';
 import { renderTransactions, setFiltersFromHash } from './views/transactions.js';
@@ -35,6 +35,26 @@ function currentRoute() {
   return { name: ROUTES[name] ? name : 'home', params: new URLSearchParams(query || '') };
 }
 
+// First open on a phone with no saved copy yet: grey placeholders while the data loads,
+// or a clear message (with Try again) if it could not load.
+const SK_ROW = '<div class="sk-row"><span class="sk sk-dot"></span><span class="sk-lines"><span class="sk sk-line w70"></span><span class="sk sk-line w40"></span></span><span class="sk sk-line w20"></span></div>';
+function skeleton() {
+  return `<div class="skeleton" role="status" aria-label="Loading your data">
+    <section class="card"><span class="sk sk-pill"></span><span class="sk sk-big"></span></section>
+    <section class="card sk-flex"><span class="sk sk-circle"></span><span class="sk-lines"><span class="sk sk-line w60"></span><span class="sk sk-line w80"></span><span class="sk sk-line w50"></span></span></section>
+    <section class="card">${SK_ROW.repeat(5)}</section>
+  </div>`;
+}
+function firstLoadProblem(err) {
+  const offline = !navigator.onLine;
+  return `<section class="card empty">
+    <p class="empty-title">${offline ? 'You are offline' : 'Could not load your data'}</p>
+    <p class="hint">${offline ? 'This phone has no saved copy yet. Connect once and your data stays available offline after that.' : escapeHtml(err.message || 'Something went wrong.')}</p>
+    <button type="button" class="btn btn-primary" data-retry>Try again</button>
+  </section>`;
+}
+const needsData = (name) => name !== 'more' && name !== 'settings';
+
 let lastRenderedRoute = '';
 function render() {
   if (!isConnected()) {
@@ -50,6 +70,13 @@ function render() {
   $('#title').textContent = route.title + (isMock() ? ' (demo)' : '');
   const tab = route.tab || name;
   document.querySelectorAll('.tabbar a').forEach((a) => a.setAttribute('aria-current', a.dataset.route === tab ? 'page' : 'false'));
+  if (!state.loadedAt && !state.transactions.length && needsData(name)) {
+    view.innerHTML = state.error && !state.syncing ? firstLoadProblem(state.error) : skeleton();
+    view.querySelector('[data-retry]')?.addEventListener('click', () => sync({ quiet: false }));
+    lastRenderedRoute = '';
+    updateChrome();
+    return;
+  }
   const keepScroll = lastRenderedRoute === location.hash;
   const y = window.scrollY;
   // Keep the search box focused while results redraw.
@@ -77,7 +104,7 @@ function updateChrome() {
     banner.textContent = 'Offline. Showing your last synced data. New entries are saved on this phone and sync later.';
   } else if (state.error && state.error.unauthorised) {
     banner.hidden = false;
-    banner.innerHTML = 'The secret was not accepted. <a href="#settings">Reconnect in Settings</a>.';
+    banner.innerHTML = 'The secret was not accepted. <a href="#more">Reconnect in More</a>.';
   } else if (state.error) {
     banner.hidden = false;
     banner.textContent = `Could not refresh: ${state.error.message}. Pull down to try again.`;

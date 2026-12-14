@@ -91,8 +91,14 @@ export async function addTx(tx, { rememberCategory = false } = {}) {
   persist();
   emit();
   await flushOutbox();
-  return { queued: state.outbox.some((o) => o.tempId === tempId) };
+  const queued = state.outbox.some((o) => o.tempId === tempId);
+  const savedId = savedIds.get(tempId);
+  savedIds.delete(tempId);
+  return { queued, tx: savedId ? state.transactions.find((t) => t.id === savedId) || null : null };
 }
+
+// tempId to the saved row's id, so addTx can hand back the row the server created.
+const savedIds = new Map();
 
 let flushing = null;
 export function flushOutbox() {
@@ -108,6 +114,7 @@ async function doFlush() {
       // tempId doubles as the clientId: a retry after a lost reply returns the saved row, not a copy.
       const res = await call('add', { tx: op.tx, rememberCategory: op.rememberCategory, clientId: op.tempId });
       state.transactions = sortNewestFirst(state.transactions.map((t) => (t.id === op.tempId ? res.tx : t)));
+      savedIds.set(op.tempId, res.tx.id);
       if (res.rule) changedRules = true;
     } catch (e) {
       if (e instanceof ApiError && (e.offline || e.unauthorised)) break; // keep it queued

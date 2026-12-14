@@ -28,4 +28,8 @@ $r = Invoke-Api @{ secret = $secret; action = 'bootstrap' }
 if (-not $r.ok) { throw "Bootstrap failed: $($r | ConvertTo-Json -Compress)" }
 Write-Host "   OK, $($r.transactions.Count) transactions, $($r.categories.Count) categories, last email check $($r.config.last_ingest_at)" -ForegroundColor Green
 
+Write-Host '4. Version 2 data (accounts, budgets, split links)...'
+if ($null -eq $r.accounts -or $null -eq $r.splitLinks -or $null -eq $r.budgets) { throw 'The API answered without v2 data. Run clasp push and publish a new deployment version.' }
+Write-Host "   OK, $($r.accounts.Count) accounts and wallets, $($r.budgets.Count) budget rows, $($r.splitLinks.Count) split links" -ForegroundColor Green
+
 Write-Host 'All good. Your API is live.' -ForegroundColor Green
