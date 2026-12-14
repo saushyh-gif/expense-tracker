@@ -1,8 +1,9 @@
 // Transactions: search, filters (month, category, source, type), grouped by day.
 // Tap a row to edit; swipe left (or open it) to delete, with Undo.
 
-import { state } from '../store.js';
+import { state, splitIdx } from '../store.js';
 import { filterTx, groupByDay, monthsPresent, isTransfer } from '../stats.js';
+import { effectiveSgd } from '../money.js';
 import { escapeHtml, money, monthLabel, dayLabel, SOURCE_LABELS } from '../format.js';
 import { txRow, emptyState, bindTxList } from './components.js';
 import { openEditor, deleteWithUndo } from './editor.js';
@@ -47,9 +48,11 @@ export function renderTransactions(view) {
   const results = view.querySelector('[data-results]');
   const draw = () => {
     const list = filterTx(state.transactions, filters);
-    const money_ = list.filter((t) => !isTransfer(t));
-    const spent = money_.filter((t) => t.direction === 'out' && !t.dup_of).reduce((s, t) => s + (Number(t.amount_sgd) || (t.currency === 'SGD' ? Number(t.amount) : 0)), 0);
-    const income = money_.filter((t) => t.direction === 'in' && !t.dup_of).reduce((s, t) => s + (Number(t.amount_sgd) || (t.currency === 'SGD' ? Number(t.amount) : 0)), 0);
+    // Your share of split expenses; repayments count only for the part not linked.
+    const idx = splitIdx();
+    const money_ = list.filter((t) => !isTransfer(t) && !t.dup_of);
+    const spent = money_.filter((t) => t.direction === 'out').reduce((s, t) => s + (effectiveSgd(t, idx) || 0), 0);
+    const income = money_.filter((t) => t.direction === 'in').reduce((s, t) => s + (effectiveSgd(t, idx) || 0), 0);
     const active = Object.values(filters).some(Boolean);
     results.innerHTML = `
       <div class="results-bar">
@@ -59,7 +62,7 @@ export function renderTransactions(view) {
           <button type="button" class="link-btn" data-export ${list.length ? '' : 'disabled'}>Export CSV</button>
         </span>
       </div>
-      ${list.length ? groupByDay(list).map((g) => `
+      ${list.length ? groupByDay(list, idx).map((g) => `
         <section class="day">
           <h3 class="day-head"><span>${escapeHtml(dayLabel(g.date))}</span><span>${g.spent ? `-${money(g.spent)}` : ''}${g.income ? ` +${money(g.income)}` : ''}</span></h3>
           <ul class="tx-list">${g.items.map((t) => txRow(t)).join('')}</ul>

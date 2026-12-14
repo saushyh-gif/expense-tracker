@@ -3,6 +3,7 @@
 // are always the Singapore calendar date.
 
 import { sgtNowParts } from './format.js';
+import { splitIndex, effectiveSgd } from './money.js';
 
 const p2 = (n) => String(n).padStart(2, '0');
 const ymd = (y, m, d) => {
@@ -68,12 +69,15 @@ export function sgdOf(tx) {
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
-/** Totals for [start, end). Optional uptoDate (exclusive) for "same point last month". */
-export function summarize(txs, start, end) {
+/**
+ * Totals for [start, end). With a split index (money.js splitIndex), expenses count only your
+ * share and Split repayments only their unlinked part.
+ */
+export function summarize(txs, start, end, idx = null) {
   const out = { spent: 0, income: 0, net: 0, byCategory: {}, incomeByCategory: {}, pendingFx: 0, count: 0 };
   for (const tx of txs) {
     if (!counted(tx) || isTransfer(tx) || !inRange(tx, start, end)) continue;
-    const v = sgdOf(tx);
+    const v = idx ? effectiveSgd(tx, idx) : sgdOf(tx);
     if (v === null) { out.pendingFx++; continue; }
     out.count++;
     const cat = tx.category || '';
@@ -100,12 +104,13 @@ export function budgetStatus(spent, budget) {
 }
 
 /** Everything the Home screen shows. */
-export function homeModel(txs, categories, config, nowMs = Date.now()) {
+export function homeModel(txs, categories, config, nowMs = Date.now(), links = []) {
   const period = periodFor(nowMs, config.allowance_reset_day);
   const prev = previousPeriod(period);
-  const cur = summarize(txs, period.start, period.end);
-  const lastToDate = summarize(txs, prev.start, nextDay(prev.today));
-  const lastFull = summarize(txs, prev.start, prev.end);
+  const idx = splitIndex(txs, links);
+  const cur = summarize(txs, period.start, period.end, idx);
+  const lastToDate = summarize(txs, prev.start, nextDay(prev.today), idx);
+  const lastFull = summarize(txs, prev.start, prev.end, idx);
   const allowance = Number(config.monthly_allowance) || 0;
   const left = round2(allowance - cur.spent);
   const perDay = period.daysLeft > 0 ? round2(Math.max(left, 0) / period.daysLeft) : 0;
@@ -162,14 +167,14 @@ export function monthsPresent(txs) {
 }
 
 /** Groups (already sorted newest first) transactions by day: [{ date, items, spent, income }]. */
-export function groupByDay(txs) {
+export function groupByDay(txs, idx = null) {
   const groups = [];
   let cur = null;
   for (const tx of txs) {
     const d = dateOf(tx);
     if (!cur || cur.date !== d) { cur = { date: d, items: [], spent: 0, income: 0 }; groups.push(cur); }
     cur.items.push(tx);
-    const v = sgdOf(tx) || 0;
+    const v = (idx ? effectiveSgd(tx, idx) : sgdOf(tx)) || 0;
     if (counted(tx) && !isTransfer(tx)) { if (tx.direction === 'in') cur.income += v; else cur.spent += v; }
   }
   return groups;

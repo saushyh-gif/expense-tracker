@@ -1,12 +1,13 @@
 // Inbox: possible duplicates to confirm, and transactions that need a category (one tap each).
 
-import { state, updateTx, resolveDuplicate } from '../store.js';
+import { state, updateTx, resolveDuplicate, splitIdx } from '../store.js';
 import { needsCategory, pendingDuplicates } from '../stats.js';
-import { escapeHtml, txMoney, shortDate, timeLabel, sourceLabel } from '../format.js';
+import { escapeHtml, txMoney, shortDate, timeLabel, sourceLabel, money } from '../format.js';
 import { emptyState } from './components.js';
 import { toast, errorToast } from '../ui.js';
 import { openEditor } from './editor.js';
-import { transferPatch } from '../money.js';
+import { transferPatch, needsLinking, unlinkedOf } from '../money.js';
+import { openLinkSheet } from './link.js';
 
 /** Your own accounts a Spending row can be a transfer to (money out) or from (money in). */
 const transferTargets = () => ['Savings', ...((state.accounts || []).some((a) => a.account === 'YouTrip' && a.tracked !== false) ? ['YouTrip'] : [])];
@@ -24,6 +25,19 @@ function miniRow(t, label) {
 export function renderInbox(view) {
   const dups = pendingDuplicates(state.transactions);
   const todo = needsCategory(state.transactions);
+  const idx = splitIdx();
+  const toLink = needsLinking(state.transactions, idx);
+  const linkHtml = toLink.map((t) => `
+    <article class="card inbox-card">
+      <button type="button" class="inbox-head" data-link="${escapeHtml(t.id)}">
+        <span>
+          <span class="mini-name">${escapeHtml(t.counterparty || '(no payee)')}</span>
+          <span class="mini-sub">${escapeHtml(shortDate(t.datetime))} · ${escapeHtml(money(unlinkedOf(t, idx)))} not linked yet</span>
+        </span>
+        <span class="mini-amt amt-in">${escapeHtml(txMoney(t))}</span>
+      </button>
+      <button type="button" class="btn btn-primary btn-block" data-link="${escapeHtml(t.id)}">Link to what it pays back</button>
+    </article>`).join('');
   const byId = Object.fromEntries(state.transactions.map((t) => [t.id, t]));
 
   const dupHtml = dups.map((t) => `
@@ -60,7 +74,13 @@ export function renderInbox(view) {
   view.innerHTML = `
     ${dups.length ? `<h2 class="section-title">Possible duplicates (${dups.length})</h2>${dupHtml}` : ''}
     ${todo.length ? `<h2 class="section-title">Needs a category (${todo.length})</h2>${todoHtml}` : ''}
-    ${!dups.length && !todo.length ? emptyState('All caught up', 'New transactions without a category, and possible duplicates, will appear here.') : ''}`;
+    ${toLink.length ? `<h2 class="section-title">Needs linking (${toLink.length})</h2><p class="hint">Split repayments from friends. Link each to the meal or purchase it pays back, so only your share counts.</p>${linkHtml}` : ''}
+    ${!dups.length && !todo.length && !toLink.length ? emptyState('All caught up', 'New transactions without a category, possible duplicates, and repayments to link will appear here.') : ''}`;
+
+  view.querySelectorAll('[data-link]').forEach((b) => b.addEventListener('click', () => {
+    const t = state.transactions.find((x) => x.id === b.dataset.link);
+    if (t) openLinkSheet(t);
+  }));
 
   view.querySelectorAll('[data-dup]').forEach((card) => {
     card.querySelectorAll('[data-keep]').forEach((b) => b.addEventListener('click', async () => {
@@ -85,6 +105,9 @@ export function renderInbox(view) {
         const res = await updateTx(id, { category: b.dataset.cat }, { rememberCategory: remember });
         const extra = res && res.rule && res.rule.applied ? ` and ${res.rule.applied} more` : '';
         toast(`${b.dataset.cat}${extra}${remember ? ', rule saved' : ''}`);
+        // A friend's repayment: go straight to linking it.
+        const saved = state.transactions.find((x) => x.id === id);
+        if (b.dataset.cat === 'Split' && saved) openLinkSheet(saved);
       } catch (e) {
         card.classList.remove('leaving');
         errorToast(e);

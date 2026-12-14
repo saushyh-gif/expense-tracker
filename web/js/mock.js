@@ -1,7 +1,7 @@
 // Demo mode (open the app with ?mock=1). Fake data kept in this browser only,
 // so you can try every screen without connecting to your Sheet.
 
-import { transferPatch } from './money.js';
+import { transferPatch, splitIndex, unlinkedOf, unrepaidOf, isSplitRepayment, isSplitExpense, sgdValue } from './money.js';
 
 const KEY = 'et.mockdb';
 const p2 = (n) => String(n).padStart(2, '0');
@@ -35,6 +35,14 @@ function seed() {
     tx(2, 20, 6, 19.2, 'out', 'JOHN TAN', '', 'dbs_paynow_out'),
     tx(3, 2, 54, 0.3, 'out', 'PRINT HUB', '', 'dbs_nets'),
     tx(2, 22, 10, 100, 'out', 'TRANSFER TO 5879', '', 'dbs_fast_out'),
+    // Splits: one dinner fully repaid by three friends, one partly repaid, one repayment waiting.
+    tx(3, 19, 30, 84, 'out', 'DIN TAI FUNG', 'Food', 'apple_pay'),
+    tx(3, 21, 2, 21, 'in', 'ALICE LIM', 'Split', 'dbs_paynow_in'),
+    tx(3, 21, 9, 21, 'in', 'BEN TEO', 'Split', 'dbs_paynow_in'),
+    tx(4, 8, 40, 21, 'in', 'CHLOE WONG', 'Split', 'dbs_paynow_in'),
+    tx(9, 20, 0, 120, 'out', 'HAIDILAO', 'Food', 'apple_pay'),
+    tx(8, 22, 0, 30, 'in', 'DAN KOH', 'Split', 'dbs_paynow_in'),
+    tx(1, 9, 15, 25, 'in', 'ERIC NG', 'Split', 'dbs_paynow_in'),
     tx(6, 9, 30, 50, 'out', 'YouTrip top-up', '', 'manual', { type: 'transfer', to_account: 'YouTrip', to_currency: 'SGD', to_amount: 50 }),
     tx(4, 11, 0, 1200, 'out', 'LAWSON', 'Travel', 'apple_pay', { currency: 'JPY', amount_sgd: 10.68, notes: 'Card: YouTrip', account: 'YouTrip' }),
     tx(5, 21, 15, 15.98, 'out', 'SPOTIFY', 'Subscriptions', 'manual'),
@@ -44,8 +52,12 @@ function seed() {
     tx(34, 18, 0, 45, 'out', 'GOLDEN VILLAGE', 'Entertainment', 'apple_pay'),
     tx(36, 9, 0, 300, 'in', 'MUM', 'Allowance', 'dbs_paynow_in'),
   ];
+  const idOf = (name) => transactions.find((t) => t.counterparty === name).id;
+  const splitLinks = [['DIN TAI FUNG', 'ALICE LIM', 21], ['DIN TAI FUNG', 'BEN TEO', 21], ['DIN TAI FUNG', 'CHLOE WONG', 21], ['HAIDILAO', 'DAN KOH', 30]]
+    .map(([e, r, a], i) => ({ id: `sl_demo${i + 1}`, expense_id: idOf(e), repayment_id: idOf(r), amount_sgd: a, created_at: isoDaysAgo(3, 22, i) }));
   return {
     transactions,
+    splitLinks,
     categories,
     rules: [{ pattern: 'KOPI CORNER', category: 'Food' }, { pattern: 'SBS TRANSIT', category: 'Transport' }],
     config: { monthly_allowance: 600, allowance_reset_day: 1, last_ingest_at: isoDaysAgo(0, 12, 45), rates_as_of: isoDaysAgo(0, 8, 0) },
@@ -70,6 +82,7 @@ function load() {
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { db = seed(); }
   if (!db.accounts) Object.assign(db, seedAccounts());
+  if (!db.splitLinks) db.splitLinks = [];
   return db;
 }
 function save(db) { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -84,13 +97,43 @@ export async function mockApi(action, p) {
   switch (action) {
     case 'ping': out = { time: now }; break;
     case 'bootstrap':
-      out = { transactions: db.transactions.filter((t) => !t.deleted).sort((a, b) => (a.datetime < b.datetime ? 1 : -1)), categories: db.categories, rules: db.rules, config: db.config, accounts: db.accounts, anchors: db.anchors, rates: db.rates, serverTime: now };
+      out = { transactions: db.transactions.filter((t) => !t.deleted).sort((a, b) => (a.datetime < b.datetime ? 1 : -1)), categories: db.categories, rules: db.rules, config: db.config, accounts: db.accounts, anchors: db.anchors, rates: db.rates, splitLinks: db.splitLinks, serverTime: now };
       break;
     case 'setAnchor': {
       const a = { id: `an_m${Date.now()}`, account: p.account, currency: p.currency, balance: Math.round(Number(p.balance) * 100) / 100, datetime: now, note: p.note || '' };
       if (!isFinite(a.balance)) fail('Balance must be a number');
       db.anchors.push(a);
       out = { anchor: a, anchors: db.anchors };
+      break;
+    }
+    case 'linkSplit': {
+      const idx = splitIndex(db.transactions, db.splitLinks.filter((l) => !(l.repayment_id === p.repayment_id && l.expense_id === p.expense_id)));
+      const rep = find(p.repayment_id);
+      const exp = find(p.expense_id);
+      if (!isSplitRepayment(rep)) fail('Only money in with the Split category can be linked as a repayment');
+      if (!isSplitExpense(exp)) fail('A repayment can only be linked to an expense');
+      const amount = Math.round(Number(p.amount) * 100) / 100;
+      if (!(amount > 0)) fail('Enter an amount above 0');
+      if (amount > unlinkedOf(rep, idx) + 0.001) fail(`Only S$${unlinkedOf(rep, idx).toFixed(2)} of this repayment is left to link`);
+      if (amount > unrepaidOf(exp, idx) + 0.001) fail(`Only S$${unrepaidOf(exp, idx).toFixed(2)} of this expense is not repaid yet`);
+      let link = db.splitLinks.find((l) => l.repayment_id === rep.id && l.expense_id === exp.id);
+      if (link) link.amount_sgd = amount;
+      else { link = { id: `sl_m${Date.now()}`, expense_id: exp.id, repayment_id: rep.id, amount_sgd: amount, created_at: now }; db.splitLinks.push(link); }
+      out = { link: { id: link.id }, splitLinks: db.splitLinks };
+      break;
+    }
+    case 'unlinkSplit': {
+      const ids = p.ids || [p.id];
+      db.splitLinks = db.splitLinks.filter((l) => !ids.includes(l.id));
+      out = { splitLinks: db.splitLinks };
+      break;
+    }
+    case 'restoreSplitLinks': {
+      for (const l of p.links || []) {
+        const have = db.splitLinks.find((x) => x.id === l.id);
+        if (have) have.amount_sgd = l.amount_sgd; else db.splitLinks.push({ ...l });
+      }
+      out = { splitLinks: db.splitLinks };
       break;
     }
     case 'deleteAnchor': db.anchors = db.anchors.filter((a) => a.id !== p.id); out = { anchors: db.anchors }; break;
@@ -119,12 +162,25 @@ export async function mockApi(action, p) {
     }
     case 'update': {
       const t = find(p.id);
+      const before = { ...t };
       Object.assign(t, p.patch, { user_edited: true });
       t.amount = Math.abs(Number(t.amount));
       if (t.type === 'transfer') { t.category = ''; if (t.to_amount === '' || t.to_amount === undefined) t.to_amount = t.amount; }
       else { t.to_account = ''; t.to_currency = ''; t.to_amount = ''; t.direction = t.type === 'income' ? 'in' : 'out'; }
       if (t.currency === 'SGD') t.amount_sgd = t.amount;
-      out = { tx: t, rule: remember(db, p, t) };
+      // Split links must still fit (the demo removes them all when trimming).
+      const mine = db.splitLinks.filter((l) => l.expense_id === t.id || l.repayment_id === t.id);
+      if (mine.length) {
+        const total = mine.reduce((s, l) => s + l.amount_sgd, 0);
+        const role = mine.every((l) => (l.expense_id === t.id ? isSplitExpense(t) : isSplitRepayment(t)));
+        if (!role || total > (sgdValue(t) ?? Infinity) + 0.001) {
+          if (!p.trimLinks) { Object.assign(t, before); fail(`Linked to split repayments (S$${total.toFixed(2)}). ${role ? 'The new amount is less than that.' : 'Changing this removes the links.'}`); }
+          db.splitLinks = db.splitLinks.filter((l) => !mine.includes(l));
+          out.removedLinks = mine;
+          out.splitLinks = db.splitLinks;
+        }
+      }
+      out = { ...out, tx: t, rule: remember(db, p, t) };
       break;
     }
     case 'delete': case 'undelete': out = { tx: Object.assign(find(p.id), { deleted: action === 'delete' }) }; break;

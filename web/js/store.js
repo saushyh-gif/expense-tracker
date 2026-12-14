@@ -3,6 +3,7 @@
 
 import { call, ApiError } from './api.js';
 import { sortNewestFirst } from './stats.js';
+import { splitIndex } from './money.js';
 
 const CACHE_KEY = 'et.cache';
 const OUTBOX_KEY = 'et.outbox';
@@ -16,6 +17,7 @@ export const state = {
   accounts: [],
   anchors: [],
   rates: {},
+  splitLinks: [],
   loadedAt: '',
   syncing: false,
   error: null,
@@ -26,9 +28,9 @@ export function subscribe(fn) { listeners.add(fn); return () => listeners.delete
 function emit() { listeners.forEach((fn) => fn(state)); }
 
 function persist() {
-  const { transactions, categories, rules, config, loadedAt, accounts, anchors, rates } = state;
+  const { transactions, categories, rules, config, loadedAt, accounts, anchors, rates, splitLinks } = state;
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ transactions: transactions.filter((t) => !t._pending), categories, rules, config, loadedAt, accounts, anchors, rates }));
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ transactions: transactions.filter((t) => !t._pending), categories, rules, config, loadedAt, accounts, anchors, rates, splitLinks }));
     localStorage.setItem(OUTBOX_KEY, JSON.stringify(state.outbox));
   } catch { /* storage full: the app still works, just without the offline copy */ }
 }
@@ -47,7 +49,7 @@ export function loadCache() {
 export function clearCache() {
   localStorage.removeItem(CACHE_KEY);
   localStorage.removeItem(OUTBOX_KEY);
-  Object.assign(state, { transactions: [], categories: [], rules: [], outbox: [], loadedAt: '', accounts: [], anchors: [], rates: {} });
+  Object.assign(state, { transactions: [], categories: [], rules: [], outbox: [], loadedAt: '', accounts: [], anchors: [], rates: {}, splitLinks: [] });
 }
 
 export async function refresh() {
@@ -66,6 +68,7 @@ export async function refresh() {
     state.accounts = data.accounts || [];
     state.anchors = data.anchors || [];
     state.rates = data.rates || {};
+    state.splitLinks = data.splitLinks || [];
     state.loadedAt = new Date().toISOString();
     persist();
   } catch (e) {
@@ -124,7 +127,12 @@ function replaceTx(tx) {
   state.transactions = sortNewestFirst(state.transactions.map((t) => (t.id === tx.id ? tx : t)));
 }
 
-export async function updateTx(id, patch, { rememberCategory = false } = {}) {
+/**
+ * trimLinks: the user agreed that split links which no longer fit the edit are trimmed. Without
+ * it, such an edit fails with an error whose message starts with LINKED_ERROR.
+ */
+export const LINKED_ERROR = 'Linked to split repayments';
+export async function updateTx(id, patch, { rememberCategory = false, trimLinks = false } = {}) {
   const queued = state.outbox.find((o) => o.tempId === id);
   if (queued) {
     Object.assign(queued.tx, patch);
@@ -138,8 +146,9 @@ export async function updateTx(id, patch, { rememberCategory = false } = {}) {
   replaceTx({ ...before, ...patch, user_edited: true });
   emit();
   try {
-    const res = await call('update', { id, patch, rememberCategory });
+    const res = await call('update', { id, patch, rememberCategory, ...(trimLinks ? { trimLinks: true } : {}) });
     replaceTx(res.tx);
+    if (res.splitLinks) state.splitLinks = res.splitLinks;
     persist();
     emit();
     if (res.rule) await refresh(); // new rule (and any rows it changed)
@@ -255,6 +264,41 @@ export async function removeWallet(currency) {
   state.accounts = res.accounts;
   persist();
   emit();
+}
+
+// ---------- split repayments ----------
+
+let idxMemo = { txs: null, links: null, idx: null };
+/** Linked totals for the current data (money.js splitIndex), worked out once per change. */
+export function splitIdx() {
+  if (idxMemo.txs !== state.transactions || idxMemo.links !== state.splitLinks) {
+    idxMemo = { txs: state.transactions, links: state.splitLinks, idx: splitIndex(state.transactions, state.splitLinks) };
+  }
+  return idxMemo.idx;
+}
+
+/** Links (part of) a Split repayment to an expense. Returns the link id. */
+export async function linkSplit(repaymentId, expenseId, amount) {
+  const res = await call('linkSplit', { repayment_id: repaymentId, expense_id: expenseId, amount });
+  state.splitLinks = res.splitLinks;
+  persist();
+  emit();
+  return res.link;
+}
+
+/** Removes a link. Returns an undo function that puts it back as it was. */
+export async function unlinkSplit(id) {
+  const link = state.splitLinks.find((l) => l.id === id);
+  const res = await call('unlinkSplit', { id });
+  state.splitLinks = res.splitLinks;
+  persist();
+  emit();
+  return async () => {
+    const r = await call('restoreSplitLinks', { links: [link] });
+    state.splitLinks = r.splitLinks;
+    persist();
+    emit();
+  };
 }
 
 // Which account the Home card shows: a wallet key like "Spending|SGD", or "all".

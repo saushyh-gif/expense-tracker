@@ -165,3 +165,73 @@ export function transferLabel(tx) {
   const name = (account, cur) => (account === 'YouTrip' ? `YouTrip ${cur}` : account);
   return `${name(txAccount(tx), txWallet(tx))} → ${name(tx.to_account || '?', String(tx.to_currency || tx.currency || 'SGD').toUpperCase())}`;
 }
+
+// ---------- split repayments ----------
+// A friend's repayment (income in the Split category) is linked to the expense(s) it covers.
+// Your share = the expense's SGD amount minus what is linked to it. A repayment counts as income
+// only for its unlinked part. Balances never change: the full amounts really moved.
+
+const SPLIT = 'Split';
+
+/** SGD value, or null while a foreign amount waits for its rate. */
+export function sgdValue(tx) {
+  const v = Number(tx.amount_sgd);
+  if (tx.amount_sgd !== '' && tx.amount_sgd !== null && tx.amount_sgd !== undefined && Number.isFinite(v)) return v;
+  if (!tx.currency || String(tx.currency).toUpperCase() === 'SGD') return Number(tx.amount) || 0;
+  return null;
+}
+
+export const isSplitRepayment = (tx) => txType(tx) === 'income' && tx.category === SPLIT;
+export const isSplitExpense = (tx) => txType(tx) === 'expense';
+
+/**
+ * Linked totals per expense and per repayment, counting only links whose two rows both exist
+ * and are not deleted (a deleted row pauses its links). Returns { exp, rep, byExpense, byRepayment }.
+ */
+export function splitIndex(txs, links) {
+  const live = new Map();
+  for (const t of txs || []) if (t && t.id && !t.deleted) live.set(t.id, t);
+  const exp = {};
+  const rep = {};
+  const byExpense = {};
+  const byRepayment = {};
+  for (const l of links || []) {
+    const e = live.get(l.expense_id);
+    const p = live.get(l.repayment_id);
+    if (!e || !p) continue;
+    const a = Number(l.amount_sgd) || 0;
+    exp[l.expense_id] = r2((exp[l.expense_id] || 0) + a);
+    rep[l.repayment_id] = r2((rep[l.repayment_id] || 0) + a);
+    (byExpense[l.expense_id] = byExpense[l.expense_id] || []).push(l);
+    (byRepayment[l.repayment_id] = byRepayment[l.repayment_id] || []).push(l);
+  }
+  return { exp, rep, byExpense, byRepayment };
+}
+
+/** What still counts: your share of an expense, the unlinked part of a repayment, else the SGD value. */
+export function effectiveSgd(tx, idx) {
+  const v = sgdValue(tx);
+  if (v === null || !idx) return v;
+  if (isSplitExpense(tx) && idx.exp[tx.id]) return Math.max(0, r2(v - idx.exp[tx.id]));
+  if (isSplitRepayment(tx) && idx.rep[tx.id]) return Math.max(0, r2(v - idx.rep[tx.id]));
+  return v;
+}
+
+/** How much of a repayment is left to link (0 when fully linked), or null while pending. */
+export function unlinkedOf(tx, idx) {
+  const v = sgdValue(tx);
+  return v === null ? null : Math.max(0, r2(v - ((idx && idx.rep[tx.id]) || 0)));
+}
+
+/** How much of an expense has not been repaid yet. */
+export function unrepaidOf(tx, idx) {
+  const v = sgdValue(tx);
+  return v === null ? null : Math.max(0, r2(v - ((idx && idx.exp[tx.id]) || 0)));
+}
+
+/** Split repayments with something left to link, newest first: the "Needs linking" list. */
+export function needsLinking(txs, idx) {
+  return (txs || [])
+    .filter((t) => !t.deleted && !t.dup_of && isSplitRepayment(t) && (unlinkedOf(t, idx) || 0) > 0.004)
+    .sort((a, b) => (a.datetime < b.datetime ? 1 : -1));
+}

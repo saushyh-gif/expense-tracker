@@ -24,7 +24,7 @@ function changeText(change) {
 }
 
 export function renderHome(view) {
-  const m = homeModel(state.transactions, state.categories, state.config);
+  const m = homeModel(state.transactions, state.categories, state.config, Date.now(), state.splitLinks);
   const inbox = needsCategory(state.transactions).length;
   const dups = pendingDuplicates(state.transactions).length;
   const recent = state.transactions.filter((t) => !t.deleted).slice(0, 8);

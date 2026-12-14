@@ -29,6 +29,9 @@ function apiActions_() {
     deleteAnchor: apiDeleteAnchor_,
     saveWallet: apiSaveWallet_,
     removeWallet: apiRemoveWallet_,
+    linkSplit: apiLinkSplit_,
+    unlinkSplit: apiUnlinkSplit_,
+    restoreSplitLinks: apiRestoreSplitLinks_,
   };
 }
 
@@ -147,6 +150,7 @@ function apiBootstrap_() {
     accounts: readAccounts(),
     anchors: readAnchors(),
     rates: readRateSnapshot(),
+    splitLinks: readSplitLinks(),
     serverTime: nowSgtIso(),
   };
 }
@@ -214,11 +218,18 @@ function apiUpdate_(body) {
   else if ((patch.amount !== undefined || patch.currency !== undefined) && patch.amount_sgd === undefined) {
     patch.amount_sgd = sgdAmountFor_({ currency: currency, amount: amount }, '', readFxRates());
   }
+  // Split links must still fit: refused (the app asks first) or trimmed with trimLinks.
+  var after = {};
+  Object.keys(row).forEach(function (k) { after[k] = row[k]; });
+  Object.keys(patch).forEach(function (k) { after[k] = patch[k]; });
+  var removedLinks = enforceSplitLinksOnEdit_(row, after, body.trimLinks === true);
   patch.user_edited = true;
   patch.updated_at = nowSgtIso();
   writeCells(table, row, patch);
   var ruleResult = maybeRemember_(body, row);
-  return { tx: publicTx(row), rule: ruleResult };
+  var out = { tx: publicTx(row), rule: ruleResult };
+  if (removedLinks.length) { out.removedLinks = removedLinks; out.splitLinks = readSplitLinks(); }
+  return out;
 }
 
 function apiDelete_(body) { return setDeleted_(body.id, true); }

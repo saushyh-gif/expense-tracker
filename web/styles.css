@@ -418,3 +418,26 @@ table.simple .r { text-align: right; }
 .dot-transfer { background: transparent; box-shadow: inset 0 0 0 2px var(--text-2); }
 .amt-transfer { color: var(--text-2); }
 .chip-btn.chip-transfer { border-style: dashed; color: var(--text-2); }
+
+/* Split repayments (v2 M4) */
+.badge-split { background: color-mix(in srgb, #D97706 18%, transparent); color: var(--text); }
+.split-bar { display: block; height: 4px; border-radius: 2px; background: var(--surface-2); margin-top: 6px; overflow: hidden; max-width: 160px; }
+.split-bar i { display: block; height: 100%; background: #D97706; border-radius: 2px; }
+.split-box { border: 1px solid var(--border, var(--surface-2)); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
+.split-box p { margin: 0; font-size: 14px; color: var(--text-2); }
+.split-box strong { color: var(--text); }
+.link-head { margin-bottom: 8px; }
+.link-title { margin: 0; font-weight: 600; font-size: 17px; }
+.link-left { margin: 4px 0 0; color: var(--text-2); }
+.link-left.done { color: var(--income-ink); }
+.link-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.link-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 0; color: inherit; font: inherit; min-height: 44px; }
+.link-main { flex: 1; min-width: 0; display: grid; }
+.link-amt { text-align: right; font-variant-numeric: tabular-nums; display: grid; }
+.link-pick.open .link-row { border-radius: 12px 12px 0 0; }
+.link-amount { background: var(--surface-2); border-radius: 0 0 12px 12px; padding: 4px 12px 12px; display: grid; gap: 8px; }
+.link-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.link-sub { font-size: 13px; color: var(--text-2); }
+.link-row .link-main { overflow: hidden; }
+.link-amt { flex: none; font-weight: 600; }
+.link-amt .link-sub { font-weight: 400; }

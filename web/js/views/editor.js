@@ -1,9 +1,28 @@
 // Add / edit sheet. Built for speed: amount is focused first, the payee field suggests
 // past payees and pre-picks their category, and Save closes the sheet straight away.
 
-import { state, addTx, updateTx, deleteTx } from '../store.js';
+import { state, addTx, updateTx, deleteTx, splitIdx, LINKED_ERROR } from '../store.js';
 import { payeeSuggestions, typeOf } from '../stats.js';
-import { walletKey, txAccount, txWallet } from '../money.js';
+import { walletKey, txAccount, txWallet, isSplitExpense, isSplitRepayment, unlinkedOf, effectiveSgd, sgdValue } from '../money.js';
+import { openLinkSheet } from './link.js';
+
+/** The split box on an existing expense or Split repayment: what is linked, and a button. */
+function splitBox(t) {
+  const idx = splitIdx();
+  if (isSplitRepayment(t)) {
+    const left = unlinkedOf(t, idx);
+    if (left === null) return '';
+    const linked = idx.rep[t.id] || 0;
+    return `<div class="split-box"><p>${linked ? `${escapeHtml(money(linked))} linked to expenses. ` : ''}${left > 0.004 ? `${escapeHtml(money(left))} not linked yet, so it counts as income.` : 'All linked: it lowers what you spent instead of counting as income.'}</p>
+      <button type="button" class="btn btn-sm" data-link-open>${left > 0.004 ? 'Link to what it pays back' : 'See links'}</button></div>`;
+  }
+  if (isSplitExpense(t) && sgdValue(t) !== null) {
+    const back = idx.exp[t.id] || 0;
+    return `<div class="split-box"><p>${back ? `Friends paid back ${escapeHtml(money(back))}. Your share: <strong>${escapeHtml(money(effectiveSgd(t, idx)))}</strong>.` : 'Paid for friends too? Link their repayments so only your share counts.'}</p>
+      <button type="button" class="btn btn-sm" data-link-open>${back ? 'Repayments' : 'Add repayment'}</button></div>`;
+  }
+  return '';
+}
 import { escapeHtml, sgtLocalInputValue, localInputToIso, sourceLabel, money } from '../format.js';
 import { openSheet, toast, errorToast, confirmSheet, withBusy } from '../ui.js';
 
@@ -117,6 +136,7 @@ export function openEditor(tx = null, preset = {}) {
           </label>
         </details>
         ${!isNew ? `<p class="meta">${escapeHtml(sourceLabel(t.source))}${t.ref ? ` · Ref ${escapeHtml(t.ref)}` : ''}${t.user_edited ? ' · Edited by you' : ''}${t.dup_of ? ' · Possible duplicate' : ''}</p>` : ''}
+        ${!isNew ? splitBox(t) : ''}
         <p class="form-error" data-error hidden></p>
         <button type="submit" class="btn btn-primary btn-block btn-lg">${isNew ? 'Save' : 'Save changes'}</button>
         ${!isNew ? '<button type="button" class="btn btn-danger-ghost btn-block" data-delete>Delete</button>' : ''}
@@ -237,14 +257,27 @@ export function openEditor(tx = null, preset = {}) {
     if (!Object.keys(patch).length && !remember) { close(); return; }
     await withBusy(form.querySelector('[type="submit"]'), async () => {
       try {
-        await updateTx(t.id, patch, { rememberCategory: remember });
+        let res;
+        try {
+          res = await updateTx(t.id, patch, { rememberCategory: remember });
+        } catch (err) {
+          if (!String(err.message).startsWith(LINKED_ERROR)) throw err;
+          // The edit no longer fits its split links: ask, then trim the newest links.
+          const ok = await confirmSheet({ title: 'Change split links?', message: `${err.message} Save anyway and trim or remove the links that no longer fit?`, confirmLabel: 'Save and trim links' });
+          if (!ok) return;
+          res = await updateTx(t.id, patch, { rememberCategory: remember, trimLinks: true });
+        }
         close();
-        toast(patch.type === 'transfer' ? 'Marked as a transfer' : 'Saved');
+        const trimmed = res && res.removedLinks ? res.removedLinks.length : 0;
+        toast(trimmed ? `Saved. ${trimmed} split link${trimmed > 1 ? 's' : ''} changed.` : patch.type === 'transfer' ? 'Marked as a transfer' : 'Saved');
       } catch (err) {
         showError(err.message);
       }
     });
   });
+
+  const linkBtn = form.querySelector('[data-link-open]');
+  if (linkBtn) linkBtn.addEventListener('click', () => { close(); openLinkSheet(t); });
 
   const del = form.querySelector('[data-delete]');
   if (del) {

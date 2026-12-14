@@ -158,6 +158,7 @@ Want to try the app before connecting? Open it with `?mock=1` at the end of the 
 - **Accounts:** tap **Update balance** and type what your DBS/POSB or YouTrip app shows. From then on the balance is that number plus every transaction after it, and the app tells you how far off it was ("You were S$12.30 off"). Do it whenever you like; History shows each update. **+ Add wallet** adds a YouTrip currency. The total converts YouTrip wallets to SGD with rates taken once a day, so it is approximate. Savings is not tracked.
 - **Home account:** the card at the top of Home shows one account. Tap its name to pick another, or All accounts for the total. The choice is kept on the phone.
 - **Inbox:** bank alerts from unknown payees land here without a category. Tap a category chip once. Tick "Always use this for ..." first to create a payee rule, which also categorises any other waiting items from the same payee. Money you moved to your own account (for example the FAST transfers to Savings) gets **To Savings** or **To YouTrip** instead: it becomes a transfer.
+- **Splits:** you paid S$84 for dinner and three friends PayNow you S$21 each. Give each PayNow the **Split** category (the Inbox then opens the linking sheet straight away), and link it to the dinner. Your share (S$21) is what counts as spending, in the month of the dinner; the linked repayments do not count as income. Balances still show the full amounts, because that money really moved. One repayment can cover several meals, and one meal can take several repayments. Open an expense and tap **Add repayment**, or a repayment and tap **Link**, to see or change the links. Unlinked repayments wait in the Inbox under **Needs linking**.
 - **Transfers:** money between your own accounts (Spending, YouTrip wallets, Savings) is never spending or income, so it stays out of every total and only moves balances. Add one with **+ > Transfer** (pick From and To; when the currencies differ, also type the amount that arrived, for example S$100 became JPY 11,250). To fix an existing row, open it and switch it to **Transfer**. Tick "Always treat this payee as a transfer" to make the next ones automatic. Transactions > **Transfers** lists them.
 - **Possible duplicates** (for example you typed a purchase and Apple Pay also captured it) wait in the Inbox and are left out of totals until you choose.
 - **Edit or delete:** tap any transaction. Swipe left on a row to delete. Every delete has **Undo**, and deletes are soft: the row stays in the Sheet with `deleted` = TRUE.
@@ -265,6 +266,7 @@ apps-script/          Code that runs inside Google (pushed with clasp)
   Setup.js            setupSheet(): tabs, validation, Summary
   Migrate.js          migrateV2(): one-off v2 upgrade with backup
   Accounts.js         Wallets, balances you enter, daily rate snapshot
+  Splits.js           Links between split repayments and expenses, with guard rails
   Triggers.js         installTriggers(), setupSecret(), onEdit()
   appsscript.json     Manifest: timezone, scopes, web app settings
 web/                  The iPhone app (static files, no build step)

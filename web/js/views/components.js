@@ -1,9 +1,9 @@
 // Shared bits of markup.
 
 import { escapeHtml, txMoney, timeLabel, sourceLabel, money, shortDate } from '../format.js';
-import { categoryByName } from '../store.js';
+import { categoryByName, splitIdx } from '../store.js';
 import { isTransfer } from '../stats.js';
-import { transferLabel } from '../money.js';
+import { transferLabel, isSplitExpense, isSplitRepayment, sgdValue } from '../money.js';
 
 /** A transfer between your own accounts: no category, no sign, shows where it went. */
 function transferRow(t, showDate) {
@@ -32,7 +32,16 @@ export function txRow(t, { showDate = false } = {}) {
   const foreignSgd = t.currency && t.currency !== 'SGD'
     ? `<span class="tx-sub2">${t.amount_sgd !== '' && t.amount_sgd !== undefined ? money(t.direction === 'in' ? t.amount_sgd : -t.amount_sgd, 'SGD', { sign: true }) : 'SGD pending'}</span>`
     : '';
+  // Split: an expense friends paid back shows your share big and the full amount small.
+  const idx = splitIdx();
+  const full = sgdValue(t);
+  const back = isSplitExpense(t) ? idx.exp[t.id] || 0 : 0;
+  const linked = isSplitRepayment(t) ? idx.rep[t.id] || 0 : 0;
+  const share = back ? Math.max(0, Math.round((full - back) * 100) / 100) : null;
+  const splitBar = back && full ? `<span class="split-bar" aria-hidden="true"><i style="width:${Math.min(100, Math.round((back / full) * 100))}%"></i></span>` : '';
   const badges = [
+    back ? `<span class="badge badge-split">Split, ${escapeHtml(money(back))} back</span>` : '',
+    isSplitRepayment(t) && full !== null ? (linked >= full - 0.004 ? '<span class="badge badge-split">Linked</span>' : '<span class="badge badge-warn">Needs linking</span>') : '',
     t._pending ? '<span class="badge">Not synced</span>' : '',
     t.dup_of ? '<span class="badge badge-warn">Duplicate?</span>' : '',
     !t.category && !t.dup_of ? '<span class="badge">No category</span>' : '',
@@ -47,8 +56,11 @@ export function txRow(t, { showDate = false } = {}) {
             <span class="tx-name">${escapeHtml(t.counterparty || '(no payee)')}</span>
             <span class="tx-sub">${escapeHtml(t.category || 'Needs categorising')} · ${escapeHtml(sourceLabel(t.source))} · ${showDate ? `${shortDate(t.datetime)} ` : ''}${escapeHtml(timeLabel(t.datetime || '0000-00-00T00:00'))}</span>
             ${badges ? `<span class="tx-badges">${badges}</span>` : ''}
+            ${splitBar}
           </span>
-          <span class="tx-amt ${t.direction === 'in' ? 'amt-in' : ''}">${escapeHtml(txMoney(t))}${foreignSgd}</span>
+          <span class="tx-amt ${t.direction === 'in' ? 'amt-in' : ''}">${share !== null
+            ? `${escapeHtml(money(-share, 'SGD', { sign: true }))}<span class="tx-sub2">of ${escapeHtml(money(full))}</span>`
+            : `${escapeHtml(txMoney(t))}${foreignSgd}`}</span>
         </button>
       </div>
     </li>`;

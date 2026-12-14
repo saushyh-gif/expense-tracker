@@ -1,6 +1,7 @@
 // App shell: routing between tabs, pull to refresh, offline banner, service worker.
 
-import { state, subscribe, loadCache, refresh, flushOutbox, onBackgroundFailure } from './store.js';
+import { state, subscribe, loadCache, refresh, flushOutbox, onBackgroundFailure, splitIdx } from './store.js';
+import { needsLinking } from './money.js';
 import { isConnected, isMock } from './api.js';
 import { needsCategory, pendingDuplicates } from './stats.js';
 import { relativeTime } from './format.js';
@@ -55,7 +56,7 @@ function render() {
 }
 
 function updateChrome() {
-  const n = needsCategory(state.transactions).length + pendingDuplicates(state.transactions).length;
+  const n = needsCategory(state.transactions).length + pendingDuplicates(state.transactions).length + needsLinking(state.transactions, splitIdx()).length;
   const badge = $('#inbox-badge');
   badge.textContent = n > 99 ? '99+' : String(n);
   badge.hidden = n === 0;
