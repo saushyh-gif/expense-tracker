@@ -102,6 +102,11 @@ function runIngestion_(opts) {
   appendObjects(processedTable, log);
   fillMissingRows_(table);
   fillFxAmounts_(table);
+  try {
+    maybeSnapshotRates_(cfg);
+  } catch (e) {
+    console.warn('Rate snapshot skipped: ' + e); // never let rates stop email import
+  }
   // Only move the window forward once nothing is left waiting. Otherwise the next run would use a
   // short window and never see the older half of the backlog (the bug Milestone 0 found).
   if (remaining === 0 && !opts.days) {

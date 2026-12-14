@@ -20,7 +20,8 @@ function seed() {
   const tx = (days, hh, mm, amount, direction, counterparty, category, source, extra = {}) => ({
     id: `tx_demo${++n}`, datetime: isoDaysAgo(days, hh, mm), amount, currency: 'SGD', direction, counterparty, category, source,
     account_last4: '0000', ref: '', dedupe_key: '', notes: '', user_edited: false, deleted: false, created_at: '', updated_at: '',
-    amount_sgd: amount, dup_of: '', ...extra,
+    amount_sgd: amount, dup_of: '', type: direction === 'in' ? 'income' : 'expense', account: 'Spending', wallet_currency: extra.currency || 'SGD',
+    to_account: '', to_currency: '', to_amount: '', exclude_from_budget: false, ...extra,
   });
   const transactions = [
     tx(0, 12, 41, 4.5, 'out', 'KOPI CORNER', 'Food', 'dbs_nets'),
@@ -31,7 +32,7 @@ function seed() {
     tx(2, 16, 1, 120, 'in', 'TUITION PARENT', 'Tuition income', 'dbs_paynow_in'),
     tx(2, 20, 6, 19.2, 'out', 'JOHN TAN', '', 'dbs_paynow_out'),
     tx(3, 2, 54, 0.3, 'out', 'PRINT HUB', '', 'dbs_nets'),
-    tx(4, 11, 0, 1200, 'out', 'LAWSON', 'Travel', 'apple_pay', { currency: 'JPY', amount_sgd: 10.68, notes: 'Card: YouTrip' }),
+    tx(4, 11, 0, 1200, 'out', 'LAWSON', 'Travel', 'apple_pay', { currency: 'JPY', amount_sgd: 10.68, notes: 'Card: YouTrip', account: 'YouTrip' }),
     tx(5, 21, 15, 15.98, 'out', 'SPOTIFY', 'Subscriptions', 'manual'),
     tx(6, 9, 0, 300, 'in', 'MUM', 'Allowance', 'dbs_paynow_in'),
     tx(8, 18, 45, 59.9, 'out', 'UNIQLO', 'Shopping', 'apple_pay'),
@@ -43,12 +44,29 @@ function seed() {
     transactions,
     categories,
     rules: [{ pattern: 'KOPI CORNER', category: 'Food' }, { pattern: 'SBS TRANSIT', category: 'Transport' }],
-    config: { monthly_allowance: 600, allowance_reset_day: 1, last_ingest_at: isoDaysAgo(0, 12, 45) },
+    config: { monthly_allowance: 600, allowance_reset_day: 1, last_ingest_at: isoDaysAgo(0, 12, 45), rates_as_of: isoDaysAgo(0, 8, 0) },
+    ...seedAccounts(),
+  };
+}
+
+// v2 demo accounts. Added to older demo data too, so a saved demo keeps working.
+function seedAccounts() {
+  return {
+    accounts: [['Spending', 'SGD', true, 1], ['YouTrip', 'SGD', true, 2], ['YouTrip', 'JPY', true, 3], ['YouTrip', 'USD', true, 4], ['Savings', 'SGD', false, 5]]
+      .map(([account, currency, tracked, sort]) => ({ account, currency, tracked, sort })),
+    anchors: [
+      { id: 'an_demo1', account: 'Spending', currency: 'SGD', balance: 842.5, datetime: isoDaysAgo(7, 9, 0), note: '' },
+      { id: 'an_demo2', account: 'YouTrip', currency: 'JPY', balance: 15000, datetime: isoDaysAgo(5, 10, 0), note: 'Before Tokyo' },
+    ],
+    rates: { JPY: 0.0089, USD: 1.3412, EUR: 1.4105 },
   };
 }
 
 function load() {
-  try { return JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { return seed(); }
+  let db;
+  try { db = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { db = seed(); }
+  if (!db.accounts) Object.assign(db, seedAccounts());
+  return db;
 }
 function save(db) { localStorage.setItem(KEY, JSON.stringify(db)); }
 const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\b(PTE|LTD|SG|SINGAPORE)\b/g, '').replace(/\s+/g, ' ').trim();
@@ -62,10 +80,33 @@ export async function mockApi(action, p) {
   switch (action) {
     case 'ping': out = { time: now }; break;
     case 'bootstrap':
-      out = { transactions: db.transactions.filter((t) => !t.deleted).sort((a, b) => (a.datetime < b.datetime ? 1 : -1)), categories: db.categories, rules: db.rules, config: db.config, serverTime: now };
+      out = { transactions: db.transactions.filter((t) => !t.deleted).sort((a, b) => (a.datetime < b.datetime ? 1 : -1)), categories: db.categories, rules: db.rules, config: db.config, accounts: db.accounts, anchors: db.anchors, rates: db.rates, serverTime: now };
       break;
+    case 'setAnchor': {
+      const a = { id: `an_m${Date.now()}`, account: p.account, currency: p.currency, balance: Math.round(Number(p.balance) * 100) / 100, datetime: now, note: p.note || '' };
+      if (!isFinite(a.balance)) fail('Balance must be a number');
+      db.anchors.push(a);
+      out = { anchor: a, anchors: db.anchors };
+      break;
+    }
+    case 'deleteAnchor': db.anchors = db.anchors.filter((a) => a.id !== p.id); out = { anchors: db.anchors }; break;
+    case 'saveWallet': {
+      const w = db.accounts.find((a) => a.account === 'YouTrip' && a.currency === p.currency);
+      if (w) w.tracked = true; else db.accounts.push({ account: 'YouTrip', currency: p.currency, tracked: true, sort: db.accounts.length + 1 });
+      out = { accounts: db.accounts };
+      break;
+    }
+    case 'removeWallet': {
+      if (p.currency === 'SGD') fail('The YouTrip SGD wallet cannot be removed');
+      const w = db.accounts.find((a) => a.account === 'YouTrip' && a.currency === p.currency) || fail('Not found');
+      w.tracked = false;
+      out = { accounts: db.accounts };
+      break;
+    }
     case 'add': {
-      const t = { id: `tx_m${Date.now()}`, currency: 'SGD', category: '', notes: '', source: 'manual', user_edited: true, deleted: false, dup_of: '', ...p.tx };
+      const t = { id: `tx_m${Date.now()}`, currency: 'SGD', category: '', notes: '', source: 'manual', user_edited: true, deleted: false, dup_of: '', account: 'Spending', exclude_from_budget: false, ...p.tx };
+      t.type = t.type || (t.direction === 'in' ? 'income' : 'expense');
+      t.wallet_currency = t.wallet_currency || t.currency;
       t.amount = Math.abs(Number(t.amount));
       t.amount_sgd = t.currency === 'SGD' ? t.amount : '';
       db.transactions.push(t);

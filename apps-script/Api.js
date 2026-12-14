@@ -25,6 +25,10 @@ function apiActions_() {
     deleteRule: apiDeleteRule_,
     setConfig: apiSetConfig_,
     wallet: apiWallet_,
+    setAnchor: apiSetAnchor_,
+    deleteAnchor: apiDeleteAnchor_,
+    saveWallet: apiSaveWallet_,
+    removeWallet: apiRemoveWallet_,
   };
 }
 
@@ -136,7 +140,11 @@ function apiBootstrap_() {
       monthly_allowance: Number(cfg.monthly_allowance) || 0,
       allowance_reset_day: Number(cfg.allowance_reset_day) || 1,
       last_ingest_at: cfg.last_ingest_at || '',
+      rates_as_of: cfg.rates_as_of || '',
     },
+    accounts: readAccounts(),
+    anchors: readAnchors(),
+    rates: readRateSnapshot(),
     serverTime: nowSgtIso(),
   };
 }

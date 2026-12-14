@@ -32,7 +32,9 @@ var CATEGORY_HEADERS = ['name', 'type', 'colour', 'budget'];
 var RULE_HEADERS = ['pattern', 'category', 'created_at', 'direction', 'type', 'to_account'];
 var PROCESSED_HEADERS = ['message_id', 'processed_at', 'result', 'tx_id'];
 var CONFIG_HEADERS = ['key', 'value', 'description'];
-var FX_HEADERS = ['currency', 'rate_to_sgd', 'note'];
+// rate_to_sgd is live (GOOGLEFINANCE) or a number you typed; snapshot/as_of is the copy taken
+// once a day for balances, so the total does not jump around during the day.
+var FX_HEADERS = ['currency', 'rate_to_sgd', 'note', 'snapshot', 'as_of'];
 var ACCOUNT_HEADERS = ['account', 'currency', 'tracked', 'sort'];
 var ANCHOR_HEADERS = ['id', 'account', 'currency', 'balance', 'datetime', 'note', 'created_at'];
 var BUDGET_HEADERS = ['month', 'amount', 'updated_at'];
@@ -42,8 +44,8 @@ var SPLIT_HEADERS = ['id', 'expense_id', 'repayment_id', 'amount_sgd', 'created_
 var ACCOUNT_NAMES = ['Spending', 'YouTrip', 'Savings'];
 var TX_TYPES = ['expense', 'income', 'transfer'];
 
-var DATE_FIELDS = ['datetime', 'created_at', 'updated_at', 'processed_at'];
-var NUMBER_FIELDS = ['amount', 'amount_sgd', 'budget', 'rate_to_sgd', 'to_amount', 'balance', 'sort'];
+var DATE_FIELDS = ['datetime', 'created_at', 'updated_at', 'processed_at', 'as_of'];
+var NUMBER_FIELDS = ['amount', 'amount_sgd', 'budget', 'rate_to_sgd', 'to_amount', 'balance', 'sort', 'snapshot'];
 var BOOL_FIELDS = ['user_edited', 'deleted', 'exclude_from_budget', 'tracked'];
 
 function spreadsheet_() { return SpreadsheetApp.getActive(); }
@@ -114,7 +116,7 @@ function toCell_(key, v) {
     if (v === '') return '';
     var n = Number(v);
     if (!isFinite(n)) return '';
-    return key === 'rate_to_sgd' ? n : Math.round(n * 100) / 100;
+    return key === 'rate_to_sgd' || key === 'snapshot' ? n : Math.round(n * 100) / 100;
   }
   return String(v);
 }

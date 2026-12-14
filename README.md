@@ -155,6 +155,8 @@ Want to try the app before connecting? Open it with `?mock=1` at the end of the 
 ## Using it every day
 
 - **Add something in under 10 seconds:** tap **+**, type the amount (the keypad opens straight away), type the first letters of the payee (past payees are suggested and their usual category is picked for you), tap **Save**.
+- **Accounts:** tap **Update balance** and type what your DBS/POSB or YouTrip app shows. From then on the balance is that number plus every transaction after it, and the app tells you how far off it was ("You were S$12.30 off"). Do it whenever you like; History shows each update. **+ Add wallet** adds a YouTrip currency. The total converts YouTrip wallets to SGD with rates taken once a day, so it is approximate. Savings is not tracked.
+- **Home account:** the card at the top of Home shows one account. Tap its name to pick another, or All accounts for the total. The choice is kept on the phone.
 - **Inbox:** bank alerts from unknown payees land here without a category. Tap a category chip once. Tick "Always use this for ..." first to create a payee rule, which also categorises any other waiting items from the same payee.
 - **Possible duplicates** (for example you typed a purchase and Apple Pay also captured it) wait in the Inbox and are left out of totals until you choose.
 - **Edit or delete:** tap any transaction. Swipe left on a row to delete. Every delete has **Undo**, and deletes are soft: the row stays in the Sheet with `deleted` = TRUE.
@@ -203,6 +205,8 @@ Balances and budget figures are always worked out from the rows below; nothing s
 | `wallet_currency` | The YouTrip wallet the money came out of or went into (the transaction currency by default). |
 | `to_account`, `to_currency`, `to_amount` | The receiving side of a transfer. Blank for anything else. |
 | `exclude_from_budget` | Tick to leave a one-off (for example a flight) out of the monthly budget. |
+
+**FX** gains `snapshot` and `as_of`: once a day the 5-minute job copies each valid live rate into `snapshot` (a rate that is blank or an error keeps yesterday's). Balances use the snapshot so the total does not move during the day; `rates_as_of` in Config says when it was taken.
 
 `amount_sgd` is the SGD value of the row, fixed when the row is saved. For transfers, `account`, `currency` and `amount` describe the sending side.
 
@@ -259,6 +263,7 @@ apps-script/          Code that runs inside Google (pushed with clasp)
   Api.js              doGet / doPost JSON API
   Setup.js            setupSheet(): tabs, validation, Summary
   Migrate.js          migrateV2(): one-off v2 upgrade with backup
+  Accounts.js         Wallets, balances you enter, daily rate snapshot
   Triggers.js         installTriggers(), setupSecret(), onEdit()
   appsscript.json     Manifest: timezone, scopes, web app settings
 web/                  The iPhone app (static files, no build step)

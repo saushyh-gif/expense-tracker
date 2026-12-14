@@ -12,7 +12,10 @@ export const state = {
   transactions: [],
   categories: [],
   rules: [],
-  config: { monthly_allowance: 0, allowance_reset_day: 1, last_ingest_at: '' },
+  config: { monthly_allowance: 0, allowance_reset_day: 1, last_ingest_at: '', rates_as_of: '' },
+  accounts: [],
+  anchors: [],
+  rates: {},
   loadedAt: '',
   syncing: false,
   error: null,
@@ -23,9 +26,9 @@ export function subscribe(fn) { listeners.add(fn); return () => listeners.delete
 function emit() { listeners.forEach((fn) => fn(state)); }
 
 function persist() {
-  const { transactions, categories, rules, config, loadedAt } = state;
+  const { transactions, categories, rules, config, loadedAt, accounts, anchors, rates } = state;
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ transactions: transactions.filter((t) => !t._pending), categories, rules, config, loadedAt }));
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ transactions: transactions.filter((t) => !t._pending), categories, rules, config, loadedAt, accounts, anchors, rates }));
     localStorage.setItem(OUTBOX_KEY, JSON.stringify(state.outbox));
   } catch { /* storage full: the app still works, just without the offline copy */ }
 }
@@ -44,7 +47,7 @@ export function loadCache() {
 export function clearCache() {
   localStorage.removeItem(CACHE_KEY);
   localStorage.removeItem(OUTBOX_KEY);
-  Object.assign(state, { transactions: [], categories: [], rules: [], outbox: [], loadedAt: '' });
+  Object.assign(state, { transactions: [], categories: [], rules: [], outbox: [], loadedAt: '', accounts: [], anchors: [], rates: {} });
 }
 
 export async function refresh() {
@@ -60,6 +63,9 @@ export async function refresh() {
     state.categories = data.categories;
     state.rules = data.rules;
     state.config = data.config;
+    state.accounts = data.accounts || [];
+    state.anchors = data.anchors || [];
+    state.rates = data.rates || {};
     state.loadedAt = new Date().toISOString();
     persist();
   } catch (e) {
@@ -217,3 +223,40 @@ export async function setConfig(key, value) {
 }
 
 export const categoryByName = (name) => state.categories.find((c) => c.name === name);
+
+// ---------- accounts ----------
+
+/** Saves "my real balance is X now". Returns the new anchor (for undo). */
+export async function setAnchor(account, currency, balance, note = '') {
+  const res = await call('setAnchor', { account, currency, balance, note });
+  state.anchors = res.anchors;
+  persist();
+  emit();
+  return res.anchor;
+}
+
+export async function deleteAnchor(id) {
+  const res = await call('deleteAnchor', { id });
+  state.anchors = res.anchors;
+  persist();
+  emit();
+}
+
+export async function saveWallet(currency) {
+  const res = await call('saveWallet', { currency });
+  state.accounts = res.accounts;
+  persist();
+  emit();
+}
+
+export async function removeWallet(currency) {
+  const res = await call('removeWallet', { currency });
+  state.accounts = res.accounts;
+  persist();
+  emit();
+}
+
+// Which account the Home card shows: a wallet key like "Spending|SGD", or "all".
+const HOME_ACCOUNT_KEY = 'et.homeAccount';
+export const getHomeAccount = () => localStorage.getItem(HOME_ACCOUNT_KEY) || 'Spending|SGD';
+export function setHomeAccount(key) { localStorage.setItem(HOME_ACCOUNT_KEY, key); emit(); }

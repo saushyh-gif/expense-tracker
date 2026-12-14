@@ -18,7 +18,9 @@ npm test
 | One payee, different categories for money in and out | In the PayeeRules tab, add two rows with the same pattern and set `direction` to `in` on one and `out` on the other. Blank means both. |
 | Import older emails | Run `catchUpEmails(90)` from the editor (the number is how many days to look back; without it, `backfill_days` is used). Already imported emails are skipped. |
 | Change how close two captures must be to count as a duplicate | `dup_window_minutes` in Config. |
-| Fix an exchange rate | Type a number over the formula in the FX tab's `rate_to_sgd`. |
+| Fix an exchange rate | Type a number over the formula in the FX tab's `rate_to_sgd`. Balances pick it up at the next daily snapshot; run `snapshotRates` in the editor to take it now. |
+| Correct a balance you entered | Delete its row in the BalanceAnchors tab (or tap Undo right after saving). The balance falls back to the one before it. |
+| Show a removed YouTrip wallet again | App: Accounts > + Add wallet, or set `tracked` to TRUE in the Accounts tab. |
 
 Renaming a category in the app also renames it on every transaction and rule. Renaming it directly in the Sheet does not, so prefer the app for renames.
 

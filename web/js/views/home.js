@@ -6,6 +6,7 @@ import { homeModel, needsCategory, pendingDuplicates } from '../stats.js';
 import { escapeHtml, money, relativeTime } from '../format.js';
 import { txRow, emptyState, bindTxList } from './components.js';
 import { openEditor, deleteWithUndo } from './editor.js';
+import { homeAccountCard, bindHomeAccountCard } from './accounts.js';
 
 const STATUS_TEXT = { warn: 'Nearly at budget', over: 'Over budget' };
 
@@ -64,6 +65,7 @@ export function renderHome(view) {
   }).join('');
 
   view.innerHTML = `
+    ${homeAccountCard()}
     <section class="card hero">${hero}</section>
 
     <section class="kpis" aria-label="This period">
@@ -88,6 +90,7 @@ export function renderHome(view) {
 
     <p class="footnote">Emails last checked ${escapeHtml(relativeTime(state.config.last_ingest_at))}.</p>`;
 
+  bindHomeAccountCard(view);
   view.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', () => {
     const cat = b.dataset.cat === '' ? '__none__' : b.dataset.cat;
     location.hash = `#tx?category=${encodeURIComponent(cat)}&month=${m.period.start.slice(0, 7)}`;
