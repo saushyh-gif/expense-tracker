@@ -37,14 +37,35 @@ function doGet() {
 }
 
 function doPost(e) {
+  var started = Date.now();
+  var body = {};
   var res;
   try {
-    res = handleRequest_(parseBody_(e));
+    body = parseBody_(e);
+    res = handleRequest_(body);
   } catch (err) {
     console.error(err && err.stack ? err.stack : err);
     res = { ok: false, error: String(err && err.message ? err.message : err) };
   }
+  logRequest_(body, res, Date.now() - started);
   return jsonOut_(res);
+}
+
+/**
+ * One line per request in Apps Script's Executions page, so you can tell an app refresh
+ * from an Apple Pay call. Logs only the action and the outcome: never the secret or the body.
+ */
+function logRequest_(body, res, ms) {
+  var b = body || {};
+  var line = {
+    action: String(b.action || (b.merchant !== undefined ? 'wallet' : '') || 'none').slice(0, 40),
+    format: b.__form ? 'form' : 'json',
+    ok: !!(res && res.ok),
+    ms: ms,
+  };
+  if (res && res.status) line.status = res.status;
+  if (res && !res.ok && res.error) line.error = String(res.error).slice(0, 200);
+  console.log('api ' + JSON.stringify(line));
 }
 
 function parseBody_(e) {
@@ -52,7 +73,12 @@ function parseBody_(e) {
   if (text) {
     try { return JSON.parse(text); } catch (ignore) { /* fall through to form fields */ }
   }
-  return (e && e.parameter) || {};
+  // Form bodies (Shortcuts "Request Body: Form") arrive as e.parameter.
+  var params = (e && e.parameter) || {};
+  var out = {};
+  Object.keys(params).forEach(function (k) { out[k] = params[k]; });
+  if (Object.keys(out).length) Object.defineProperty(out, '__form', { value: true });
+  return out;
 }
 
 function handleRequest_(body) {

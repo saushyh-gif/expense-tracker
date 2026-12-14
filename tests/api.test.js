@@ -250,3 +250,45 @@ test('every Apps Script file loads on its own (no load-order dependencies)', () 
     assert.doesNotThrow(() => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx), f);
   }
 });
+
+describe('request log', () => {
+  function captureLogs(t) {
+    const lines = [];
+    t.mock.method(console, 'log', (...args) => { lines.push(args.join(' ')); });
+    return lines;
+  }
+
+  test('a wallet call logs its action and outcome, never the secret or the body', (t) => {
+    const lines = captureLogs(t);
+    post({ secret: SECRET, merchant: 'Kopi Corner', amount: 'S$4.50', card: 'DBS Visa Debit 1234' });
+    const line = lines.find((l) => l.startsWith('api '));
+    assert.ok(line, 'no api log line');
+    const entry = JSON.parse(line.slice(4));
+    assert.equal(entry.action, 'wallet');
+    assert.equal(entry.format, 'json');
+    assert.equal(entry.ok, true);
+    assert.equal(entry.status, 'added');
+    const all = lines.join('\n');
+    for (const leak of [SECRET, 'Kopi', '4.50', '1234']) assert.ok(!all.includes(leak), 'log contains ' + leak);
+  });
+
+  test('a rejected call logs the error without the secret it was sent', (t) => {
+    const lines = captureLogs(t);
+    const wrong = 'b'.repeat(40);
+    post({ secret: wrong, action: 'bootstrap' });
+    const entry = JSON.parse(lines.find((l) => l.startsWith('api ')).slice(4));
+    assert.deepEqual([entry.action, entry.ok, entry.error], ['bootstrap', false, 'unauthorised']);
+    assert.ok(!lines.join('\n').includes(wrong));
+  });
+
+  test('a Shortcuts form body works like JSON and is logged as form', (t) => {
+    const lines = captureLogs(t);
+    const out = JSON.parse(gas.call('doPost', {
+      postData: { contents: 'secret=x&merchant=Form+Test', type: 'application/x-www-form-urlencoded' },
+      parameter: { secret: SECRET, merchant: 'Form Test', amount: 'S$0.01' },
+    }).content);
+    assert.equal(out.status, 'added');
+    assert.equal(rows().at(-1).counterparty, 'Form Test');
+    assert.equal(JSON.parse(lines.find((l) => l.startsWith('api ')).slice(4)).format, 'form');
+  });
+});

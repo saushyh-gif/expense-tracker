@@ -42,7 +42,7 @@ Tick these off after setup. Each line says what to do and what you should see.
 
 ## 7. Apple Pay and duplicates
 
-- [ ] Pay something small with Apple Pay. Within seconds it is in the Sheet with `source` apple_pay and the card name in notes.
+- [ ] Pay something small with Apple Pay. Within seconds it is in the Sheet with `source` apple_pay and the card name in notes, and Executions shows a `doPost` whose log line says `"action":"wallet"`. If not, follow the Troubleshooting section in [SHORTCUT.md](SHORTCUT.md).
 - [ ] Add the same purchase by hand in the app (same amount, similar name, within 10 minutes). The Inbox shows "Possible duplicate". Pick **Same purchase, keep the first**: one of the two is marked deleted, and totals count it once.
 - [ ] (If you have YouTrip) A foreign spend shows the original currency, then the SGD amount within 5 minutes.
 

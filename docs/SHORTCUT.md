@@ -58,7 +58,28 @@ Apps Script web apps do not answer a POST directly. Google runs `doPost`, stores
 - **Shortcuts follows the redirect** automatically and switches to GET for the 302, which is exactly what Apps Script expects, so **Contents of URL** contains the JSON reply.
 - **The web app does the same**: `fetch` follows the redirect, and the googleusercontent reply allows cross-origin reads.
 
-Workaround if your Shortcut ever shows an HTML page or an error instead of JSON: check the Transactions tab first. If the row is there, the save worked and only the reply was lost (for example a network drop during the redirect). Remove the Show Notification action so you are not bothered by it; the automation does not need the reply. If the row is not there, the request never reached Google: check the URL ends in `/exec` (not `/dev`) and that the deployment's access is **Anyone**.
+If your Shortcut ever shows an HTML page or an error instead of JSON, check the Transactions tab first. If the row is there, the save worked and only the reply was lost. If the row is not there, the request never reached Google: follow **Troubleshooting** below.
+
+## Troubleshooting: "The network connection was lost" and no row
+
+Every API call writes one line to Apps Script's log, so you can see which calls arrived. In the Apps Script editor open **Executions** (list icon), click a `doPost` row, and read the line that starts with `api`, for example `api {"action":"wallet","format":"json","ok":true,"status":"added"}`. Opening the tracker app shows up as `bootstrap`; an Apple Pay tap shows up as `wallet`. The line never contains your secret or what you bought.
+
+If a tap left no `wallet` line, find out where it breaks with a test shortcut. In the Shortcuts app open the **Shortcuts** tab (not Automation), tap **+**, and add one **Get Contents of URL** action with your `/exec` URL. Run it with ▶ once on Wi-Fi and once on mobile data for each setup below, and note what it shows:
+
+| Test | Set the action to | Expected reply |
+|---|---|---|
+| A | Method **GET**, no body | `{"ok":true,"service":"expense-tracker",...}` |
+| B | Method **POST**, Request Body **JSON**, fields `secret` (your secret), `merchant` = `Shortcut test`, `amount` = `S$0.01` | `{"ok":true,"status":"added",...}` |
+| C | Same as B, but Request Body **Form** | `{"ok":true,"status":"added",...}` |
+
+What the results mean:
+- **A fails:** Shortcuts cannot reach Google at all. Check **Settings > Apps > Shortcuts** (mobile data allowed), any VPN, and **iCloud Private Relay** or **Limit IP Address Tracking** for your network, then try again.
+- **B fails and C works:** in your automation, change **Request Body** from JSON to **Form**. Keep the same fields. The server accepts both.
+- **B and C work, but real taps still fail:** add a **Wait** action of 2 seconds as the first action of the automation, before Format Date. The automation starts during the payment, and the extra seconds give the phone time to finish it.
+- **Everything works, but the automation still fails when you tap ▶ in it** (with "The network connection was lost", or a white page saying **400. That's an error**): the automation's own Get Contents of URL action is broken. Usually a hidden space or line break after `/exec`, or a stray row under Headers. Long-press the working action in the test shortcut, tap **Copy**, delete the old action in the automation, paste the copy below Format Date, and set `merchant`, `amount`, `card` and `datetime` to the Wallet variables again. A ▶ run should then reply `{"ok":false,"error":"Could not read the amount \"\""}`, which is correct because there was no tap.
+- **Everything works, including ▶ in the automation:** the earlier failure was a one-off network drop. Leave the automation as it is.
+
+Delete the test rows afterwards in the app (swipe left, Delete), and delete the test shortcut, since it holds your secret.
 
 If the automation fires twice for one payment, the second call is recognised as the same purchase (same time, amount, merchant and card) and ignored.
 
