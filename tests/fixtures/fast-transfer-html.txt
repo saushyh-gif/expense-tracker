@@ -1,0 +1,16 @@
+From: DBS <ibanking.alert@dbs.com>
+Subject: iBanking Alerts
+Received: 2026-10-14T17:13:45+08:00
+---
+<html><head><style>table { border-collapse: collapse; }</style></head><body>
+<table role="presentation" class="email-container">
+<tr><td>iBanking Alerts</td></tr>
+<tr><td class="col-mob"><p>Transaction Ref: 17919692194585590000<br /><br />Dear Customer,<br /><br />We refer to your FAST Interbank Funds Transfer transaction dated 14 Oct. We are pleased to confirm that the transaction was completed.</p></td></tr>
+<tr><td width="35%"><strong>Date &amp; Time:</strong></td><td>14 Oct 17:13 (SGT)</td></tr>
+<tr><td><strong>Amount:</strong></td><td>SGD1000.00</td></tr>
+<tr><td><strong>From:</strong></td><td>ePOSBkids Account A/C ending 0000</td></tr>
+<tr><td><strong>To:</strong></td><td>ACCOUNT HOLDER A/C ending 1111</td></tr>
+</table>
+<p>If unauthorised, please call our DBS hotline. To view transaction details, please login to digibank</p>
+<p>Thank you for banking with us.</p>
+</body></html>

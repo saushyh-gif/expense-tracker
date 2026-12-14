@@ -52,6 +52,29 @@ describe('known formats (masked samples from the brief)', () => {
   });
 });
 
+describe('formats found in the real mailbox (Milestone 0, masked)', () => {
+  test('FAST Interbank Funds Transfer (HTML table layout) is an outgoing bank transfer', () => {
+    assert.deepEqual(parse('fast-transfer-html.txt'), {
+      ignored: false,
+      kind: 'fast_out',
+      source: 'dbs_fast_out',
+      direction: 'out',
+      amount: 1000,
+      currency: 'SGD',
+      datetime: '2026-10-14T17:13:00+08:00',
+      counterparty: 'ACCOUNT HOLDER A/C ending 1111',
+      account_last4: '0000',
+      ref: '17919692194585590000',
+    });
+  });
+
+  test('a FAST transfer that did not complete is ignored', () => {
+    const email = loadEmail('fast-transfer-html.txt');
+    email.body = email.body.replace('We are pleased to confirm that the transaction was completed.', 'Your transaction is being processed.');
+    assert.deepEqual(parseDbsAlert(email), { ignored: true, reason: 'not_completed' });
+  });
+});
+
 describe('edge cases', () => {
   test('thousands separator and trailing footer text after the merchant', () => {
     const r = parse('nets-thousands-trailing-text.txt');

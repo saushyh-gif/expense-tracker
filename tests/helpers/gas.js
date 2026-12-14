@@ -166,7 +166,10 @@ class FakeGmail {
       Messages: {
         list(user, opts = {}) {
           self.queries.push(opts.q);
-          const ids = [...self.messages.keys()].reverse();
+          let ids = [...self.messages.keys()].reverse();
+          // Opt-in (honourNewerThan = true): filter like real Gmail so window bugs show up in tests.
+          const nt = self.honourNewerThan && /newer_than:(\d+)d/.exec(opts.q || '');
+          if (nt) ids = ids.filter((id) => Number(self.messages.get(id).internalDate) >= Date.now() - Number(nt[1]) * 86400000);
           const start = opts.pageToken ? Number(opts.pageToken) : 0;
           const size = opts.maxResults || 100;
           const page = ids.slice(start, start + size).map((id) => ({ id, threadId: id }));

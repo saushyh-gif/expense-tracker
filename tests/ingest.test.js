@@ -171,6 +171,69 @@ describe('ingestEmails', () => {
   });
 });
 
+describe('backlogs larger than one run (Milestone 0: real first run skipped 23 emails)', () => {
+  const DAY = 86400000;
+  function addPayNows(gas, prefix, count, daysAgo) {
+    const base = loadEmail('paynow-sent.txt');
+    for (let i = 0; i < count; i++) {
+      const amount = (1 + i / 100 + daysAgo).toFixed(2);
+      gas.gmail.add({ id: prefix + i, ...base, body: base.body.replace('SGD19.20', 'SGD' + amount), receivedAt: new Date(Date.now() - daysAgo * DAY - i * 60000).toISOString() });
+    }
+  }
+
+  test('a first run with more than 60 emails finishes the backlog on the next run', () => {
+    const gas = freshEnv();
+    gas.gmail.honourNewerThan = true;
+    addPayNows(gas, 'old', 65, 20);
+    addPayNows(gas, 'new', 5, 0);
+    const s1 = gas.call('ingestEmails');
+    assert.equal(s1.added, 60);
+    assert.equal(s1.remaining, 10);
+    assert.notEqual(String(gas.call('readConfig').first_run_done).toLowerCase(), 'true');
+    const s2 = gas.call('ingestEmails');
+    assert.match(gas.gmail.queries[1], /newer_than:60d$/);
+    assert.equal(s2.added, 10);
+    assert.equal(s2.remaining, 0);
+    assert.equal(gas.sheet('ProcessedMessages').objects().length, 70);
+    assert.equal(String(gas.call('readConfig').first_run_done).toLowerCase(), 'true');
+    gas.call('ingestEmails');
+    assert.match(gas.gmail.queries[2], /newer_than:2d$/);
+  });
+
+  test('catchUpEmails imports emails a short window can no longer see, and is safe to rerun', () => {
+    const gas = freshEnv();
+    gas.gmail.honourNewerThan = true;
+    addPayNows(gas, 'recent', 2, 0);
+    gas.call('ingestEmails');
+    addPayNows(gas, 'missed', 12, 20);
+    assert.equal(gas.call('ingestEmails').added, 0);
+    const c = gas.call('catchUpEmails');
+    assert.equal(c.added, 12);
+    assert.equal(c.remaining, 0);
+    assert.match(gas.gmail.queries[gas.gmail.queries.length - 1], /newer_than:60d$/);
+    assert.equal(txRows(gas).length, 14);
+    assert.equal(gas.call('catchUpEmails').added, 0);
+    assert.equal(txRows(gas).length, 14);
+  });
+
+  test('catchUpEmails retries emails once logged as unrecognised, without logging the still-unknown ones again', () => {
+    const gas = freshEnv();
+    addFixture(gas, 'fast1', 'fast-transfer-html.txt', { receivedAt: new Date(Date.now() - 5 * DAY).toISOString() });
+    addFixture(gas, 'otp1', 'otp.txt', { receivedAt: new Date(Date.now() - 5 * DAY).toISOString() });
+    gas.sheet('ProcessedMessages').appendRow(['fast1', '2026-11-23T05:18:00+08:00', 'ignored:unrecognised', '']);
+    gas.sheet('ProcessedMessages').appendRow(['otp1', '2026-11-23T05:18:00+08:00', 'ignored:unrecognised', '']);
+    assert.equal(gas.call('ingestEmails').added, 0);
+    const c = gas.call('catchUpEmails');
+    assert.equal(c.added, 1);
+    assert.equal(txRows(gas)[0].source, 'dbs_fast_out');
+    const logged = () => gas.sheet('ProcessedMessages').objects();
+    assert.equal(logged().length, 3);
+    assert.equal(gas.call('catchUpEmails').added, 0);
+    assert.equal(logged().length, 3);
+    assert.equal(txRows(gas).length, 1);
+  });
+});
+
 describe('rows typed by hand in the Sheet', () => {
   test('onEdit gives a new row an id, defaults and SGD amount', () => {
     const gas = freshEnv();

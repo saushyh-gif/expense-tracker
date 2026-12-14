@@ -45,7 +45,7 @@ function parseDbsAlert(email) {
   var text = normaliseText_(email.body || '');
   var kind = classify_(text);
   if (!kind) return { ignored: true, reason: 'unrecognised' };
-  if (kind === 'paynow_out' && !/transaction\s+was\s+(?:successfully\s+)?completed/i.test(text)) {
+  if ((kind === 'paynow_out' || kind === 'fast_out') && !/transaction\s+was\s+(?:successfully\s+)?completed/i.test(text)) {
     return { ignored: true, reason: 'not_completed' };
   }
 
@@ -71,7 +71,7 @@ function parseDbsAlert(email) {
     var dtLabel = text.match(/Date\s*&\s*Time\s*:\s*([^\n]+)/i);
     result.datetime = parseDateTime_(dtLabel ? dtLabel[1] : text, receivedMs);
     result.direction = 'out';
-    result.source = kind === 'nets' ? 'dbs_nets' : 'dbs_paynow_out';
+    result.source = kind === 'nets' ? 'dbs_nets' : kind === 'fast_out' ? 'dbs_fast_out' : 'dbs_paynow_out';
     result.counterparty = cleanName_(labelValue_(text, 'To'));
     result.account_last4 = last4_(labelValue_(text, 'From')) || last4_(text);
   }
@@ -90,6 +90,8 @@ function classify_(text) {
   if (/NETS\s+Scan\s*&\s*Pay\s+transaction/i.test(text)) return 'nets';
   if (/You\s+have\s+received\s+(?:SGD|S\$)/i.test(text) && /PayNow/i.test(text)) return 'paynow_in';
   if (/We\s+refer\s+to\s+your\s+PAYNOW/i.test(text)) return 'paynow_out';
+  // Bank transfer to another account by account number (often your own account at another bank).
+  if (/We\s+refer\s+to\s+your\s+FAST\s+Interbank\s+Funds\s+Transfer/i.test(text)) return 'fast_out';
   return null;
 }
 

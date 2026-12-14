@@ -92,6 +92,7 @@ export const SOURCE_LABELS = {
   dbs_nets: 'NETS',
   dbs_paynow_in: 'PayNow in',
   dbs_paynow_out: 'PayNow out',
+  dbs_fast_out: 'Bank transfer',
 };
 
 export function sourceLabel(s) {

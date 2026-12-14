@@ -23,14 +23,50 @@ function ingestEmails() {
   }
 }
 
-function runIngestion_() {
+/**
+ * One-off catch-up: looks back `days` (default: backfill_days from Config) instead of the short window and keeps
+ * going until every unprocessed DBS email in that range is done (or about 4 minutes pass).
+ * Emails logged earlier as ignored:unrecognised are tried again, so a format the parser has
+ * since learned (like FAST transfers) gets imported without editing ProcessedMessages.
+ * Safe to run any time: processed messages are skipped and dedupe keys stop duplicate rows.
+ * Run it from the Apps Script editor if emails were missed (for example the first-run gap
+ * fixed in Milestone 0).
+ */
+function catchUpEmails(days) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return { skipped: 'busy' };
+  try {
+    var lookback = Number(days) || Number(readConfig().backfill_days) || 60;
+    var started = Date.now();
+    var total = { runs: 0, added: 0, duplicates: 0, ignored: 0, errors: 0, remaining: 0 };
+    do {
+      var s = runIngestion_({ days: lookback, retryUnrecognised: true });
+      total.runs++;
+      ['added', 'duplicates', 'ignored', 'errors'].forEach(function (k) { total[k] += s[k]; });
+      total.remaining = s.remaining;
+    } while (total.remaining > 0 && Date.now() - started < 240000);
+    console.log('Catch-up: ' + JSON.stringify(total));
+    return total;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function runIngestion_(opts) {
+  opts = opts || {};
   var cfg = readConfig();
-  var days = lookbackDays_(cfg);
+  var days = opts.days || lookbackDays_(cfg);
   var query = 'from:(' + DBS_SENDERS.join(' OR ') + ') newer_than:' + days + 'd';
 
   var processedTable = readTable(TABS.processed);
   var seen = {};
-  processedTable.rows.forEach(function (r) { seen[r.message_id] = true; });
+  var wasUnrecognised = {};
+  processedTable.rows.forEach(function (r) {
+    if (opts.retryUnrecognised && r.result === 'ignored:unrecognised') wasUnrecognised[r.message_id] = true;
+    else seen[r.message_id] = true;
+  });
+  // A message can be logged as unrecognised and later as added: the later result wins.
+  Object.keys(wasUnrecognised).forEach(function (id) { if (seen[id]) delete wasUnrecognised[id]; });
 
   var ids = listMessageIds_(query, 500).filter(function (id) { return !seen[id]; });
   ids.reverse(); // Gmail lists newest first; process oldest first so rows appear in order.
@@ -38,7 +74,9 @@ function runIngestion_() {
 
   var table = readTable(TABS.tx);
   var ctx = { table: table, rules: readRules(), fx: readFxRates(), config: cfg, byKey: indexByKey_(table) };
-  var summary = { query: query, found: ids.length, added: 0, duplicates: 0, ignored: 0, errors: 0 };
+  // More unprocessed messages than one run takes: the rest wait for the next run.
+  var remaining = ids.length - batch.length;
+  var summary = { query: query, found: ids.length, added: 0, duplicates: 0, ignored: 0, errors: 0, remaining: remaining };
   var log = [];
 
   batch.forEach(function (id) {
@@ -47,6 +85,7 @@ function runIngestion_() {
       var parsed = parseDbsAlert(emailFromMessage_(msg));
       if (parsed.ignored) {
         summary.ignored++;
+        if (wasUnrecognised[id] && parsed.reason === 'unrecognised') return; // still unknown: already logged
         log.push({ message_id: id, processed_at: nowSgtIso(), result: 'ignored:' + parsed.reason, tx_id: '' });
         return;
       }
@@ -63,8 +102,12 @@ function runIngestion_() {
   appendObjects(processedTable, log);
   fillMissingRows_(table);
   fillFxAmounts_(table);
-  setConfigValue('last_ingest_at', nowSgtIso());
-  if (String(cfg.first_run_done).toLowerCase() !== 'true') setConfigValue('first_run_done', 'TRUE');
+  // Only move the window forward once nothing is left waiting. Otherwise the next run would use a
+  // short window and never see the older half of the backlog (the bug Milestone 0 found).
+  if (remaining === 0 && !opts.days) {
+    setConfigValue('last_ingest_at', nowSgtIso());
+    if (String(cfg.first_run_done).toLowerCase() !== 'true') setConfigValue('first_run_done', 'TRUE');
+  }
   return summary;
 }
 

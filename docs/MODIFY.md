@@ -14,7 +14,7 @@ npm test
 | Set a budget for a category | Same place: the budget field (monthly, SGD). Leave empty for no budget. |
 | Change your allowance or the day it resets | App: Settings > Allowance. Or the Config tab. |
 | Always put a payee in a category | Tick "Always use this category" when categorising, or Settings > Payee rules > Add. Patterns are case-insensitive "contains" matches; wrap in slashes for a regular expression, like `/^GRAB\*/`. Rules run top to bottom in the PayeeRules tab, so drag a row up to give it priority. |
-| Import older emails | Raise `backfill_days` in Config, clear `first_run_done`, then run `ingestEmails` once. Already imported emails are skipped. |
+| Import older emails | Run `catchUpEmails(90)` from the editor (the number is how many days to look back; without it, `backfill_days` is used). Already imported emails are skipped. |
 | Change how close two captures must be to count as a duplicate | `dup_window_minutes` in Config. |
 | Fix an exchange rate | Type a number over the formula in the FX tab's `rate_to_sgd`. |
 
@@ -37,7 +37,7 @@ Example: you start getting DBS card alerts like "A card transaction of SGD 12.50
    - In `classify_`, add a line that recognises the body, for example `if (/card transaction of/i.test(text)) return 'card';`. Put more specific checks before more general ones.
    - In `parseDbsAlert`, add a branch for `'card'` that fills the same fields as the others. Reuse the helpers: `labelValue_(text, 'To')` for "Label: value" fields, `parseDateTime_` for dates (year inference is built in), `parseAmount_` and `currencyCode_` for money, `last4_` for account numbers, `cleanName_` to drop bracketed suffixes.
    - Set `source` to a new name like `'dbs_card'`, and add a friendly label for it in `SOURCE_LABELS` in `web/js/format.js`.
-4. **Run `npm test`** until it passes, then `clasp push`. New emails of that kind are picked up on the next 5-minute run. Old ones already logged as `ignored:unrecognised` in ProcessedMessages are skipped; delete those rows from ProcessedMessages and run `ingestEmails` to import them.
+4. **Run `npm test`** until it passes, then `clasp push`. New emails of that kind are picked up on the next 5-minute run. Old ones already logged as `ignored:unrecognised` are skipped by the normal run; run `catchUpEmails` once after `clasp push` and it retries them.
 5. If the new emails come from another sender address, add it to `DBS_SENDERS` at the top of `Parser.js`.
 
 ## Add a field (a new column)

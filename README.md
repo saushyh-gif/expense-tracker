@@ -187,6 +187,7 @@ Scopes used: `gmail.readonly`, `spreadsheets.currentonly`, `script.scriptapp`. G
 | App says "Unexpected reply from the server" | The URL must end in `/exec` and the deployment must be "Anyone". Make a new version after `clasp push`. |
 | Emails not appearing | Apps Script editor > **Executions** shows each run of `ingestEmails` and any error. Check the trigger exists under **Triggers** (clock icon). The ProcessedMessages tab shows what each email was: `added`, `duplicate`, or `ignored:<reason>`. |
 | A DBS email is `ignored:unrecognised` | It is a format the parser does not know yet. See "Add a new email format" in [docs/MODIFY.md](docs/MODIFY.md). |
+| Some DBS emails never show up in ProcessedMessages | In the Apps Script editor run **catchUpEmails** once (pick **Ingest.gs**). It looks back `backfill_days`, imports anything missed, retries emails once logged as `ignored:unrecognised`, and is safe to run again. |
 | Foreign spend shows "SGD pending" | Its currency was just added to the FX tab. The rate fills in within 5 minutes; or type the SGD amount yourself. |
 | `clasp push` says the Apps Script API is disabled | Do step 4 again and wait a minute. |
 | `clasp` errors about Node | Run `node -v`; you need 22 or newer. |
