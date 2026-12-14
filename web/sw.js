@@ -3,7 +3,7 @@
 // the last synced data lives in localStorage instead.
 //
 // After changing any file in web/, bump VERSION so phones pick up the new files.
-const VERSION = 'et-v6';
+const VERSION = 'et-v7';
 const SHELL = [
   './',
   './index.html',
@@ -20,6 +20,9 @@ const SHELL = [
   './js/ui.js',
   './js/views/accounts.js',
   './js/views/link.js',
+  './js/views/budget.js',
+  './js/views/figure.js',
+  './js/budget.js',
   './js/views/components.js',
   './js/views/editor.js',
   './js/views/home.js',

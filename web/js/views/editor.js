@@ -110,6 +110,10 @@ export function openEditor(tx = null, preset = {}) {
           <legend>Category</legend>
           <div class="chips" data-chips>${chipList(type0 === 'income' ? 'in' : 'out', t.category)}</div>
         </fieldset>
+        <label class="toggle-row" data-show="expense">
+          <span class="grow"><b>Leave out of budget</b><br><span class="hint-inline">For one-offs like a flight or tuition. Still counts in spending and cash flow.</span></span>
+          <input type="checkbox" class="switch" name="exclude"${t.exclude_from_budget === true ? ' checked' : ''}>
+        </label>
         <label class="check">
           <input type="checkbox" name="remember">
           <span data-remember-label>Always use this category for this payee</span>
@@ -244,6 +248,7 @@ export function openEditor(tx = null, preset = {}) {
       Object.assign(data, { account: acc, wallet_currency: wcur, to_account: '', to_currency: '', to_amount: '', direction: type === 'income' ? 'in' : 'out' });
     }
     if (currency !== 'SGD' && f.amount_sgd.value.trim()) data.amount_sgd = Number(f.amount_sgd.value);
+    data.exclude_from_budget = type === 'expense' && f.exclude.checked;
 
     if (isNew) {
       close();
@@ -251,7 +256,7 @@ export function openEditor(tx = null, preset = {}) {
       toast(res.queued ? 'Saved on this phone. It will sync when you are online.' : `Saved ${money(data.amount, currency)}`);
       return;
     }
-    const before = { ...t, type: typeOf(t), account: txAccount(t), wallet_currency: txWallet(t) };
+    const before = { ...t, type: typeOf(t), account: txAccount(t), wallet_currency: txWallet(t), exclude_from_budget: t.exclude_from_budget === true };
     const patch = {};
     for (const k of Object.keys(data)) if (String(data[k] ?? '') !== String(before[k] ?? '')) patch[k] = data[k];
     if (!Object.keys(patch).length && !remember) { close(); return; }

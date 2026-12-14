@@ -43,6 +43,8 @@ function seed() {
     tx(9, 20, 0, 120, 'out', 'HAIDILAO', 'Food', 'apple_pay'),
     tx(8, 22, 0, 30, 'in', 'DAN KOH', 'Split', 'dbs_paynow_in'),
     tx(1, 9, 15, 25, 'in', 'ERIC NG', 'Split', 'dbs_paynow_in'),
+    // A one-off left out of the budget.
+    tx(5, 10, 0, 189, 'out', 'SCOOT', 'Travel', 'apple_pay', { exclude_from_budget: true }),
     tx(6, 9, 30, 50, 'out', 'YouTrip top-up', '', 'manual', { type: 'transfer', to_account: 'YouTrip', to_currency: 'SGD', to_amount: 50 }),
     tx(4, 11, 0, 1200, 'out', 'LAWSON', 'Travel', 'apple_pay', { currency: 'JPY', amount_sgd: 10.68, notes: 'Card: YouTrip', account: 'YouTrip' }),
     tx(5, 21, 15, 15.98, 'out', 'SPOTIFY', 'Subscriptions', 'manual'),
@@ -58,6 +60,7 @@ function seed() {
   return {
     transactions,
     splitLinks,
+    budgets: [{ month: isoDaysAgo(40, 12, 0).slice(0, 7), amount: 600 }],
     categories,
     rules: [{ pattern: 'KOPI CORNER', category: 'Food' }, { pattern: 'SBS TRANSIT', category: 'Transport' }],
     config: { monthly_allowance: 600, allowance_reset_day: 1, last_ingest_at: isoDaysAgo(0, 12, 45), rates_as_of: isoDaysAgo(0, 8, 0) },
@@ -83,6 +86,7 @@ function load() {
   try { db = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { db = seed(); }
   if (!db.accounts) Object.assign(db, seedAccounts());
   if (!db.splitLinks) db.splitLinks = [];
+  if (!db.budgets) db.budgets = [{ month: isoDaysAgo(40, 12, 0).slice(0, 7), amount: 600 }];
   return db;
 }
 function save(db) { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -97,7 +101,7 @@ export async function mockApi(action, p) {
   switch (action) {
     case 'ping': out = { time: now }; break;
     case 'bootstrap':
-      out = { transactions: db.transactions.filter((t) => !t.deleted).sort((a, b) => (a.datetime < b.datetime ? 1 : -1)), categories: db.categories, rules: db.rules, config: db.config, accounts: db.accounts, anchors: db.anchors, rates: db.rates, splitLinks: db.splitLinks, serverTime: now };
+      out = { transactions: db.transactions.filter((t) => !t.deleted).sort((a, b) => (a.datetime < b.datetime ? 1 : -1)), categories: db.categories, rules: db.rules, config: db.config, accounts: db.accounts, anchors: db.anchors, rates: db.rates, splitLinks: db.splitLinks, budgets: db.budgets || [], serverTime: now };
       break;
     case 'setAnchor': {
       const a = { id: `an_m${Date.now()}`, account: p.account, currency: p.currency, balance: Math.round(Number(p.balance) * 100) / 100, datetime: now, note: p.note || '' };
@@ -134,6 +138,14 @@ export async function mockApi(action, p) {
         if (have) have.amount_sgd = l.amount_sgd; else db.splitLinks.push({ ...l });
       }
       out = { splitLinks: db.splitLinks };
+      break;
+    }
+    case 'setBudget': {
+      const month = isoDaysAgo(0, 12, 0).slice(0, 7);
+      const amount = Math.round(Number(p.amount) * 100) / 100;
+      if (!(amount >= 0)) fail('Budget must be 0 or more');
+      db.budgets = (db.budgets || []).filter((b) => b.month !== month).concat([{ month, amount }]).sort((a, b) => (a.month < b.month ? -1 : 1));
+      out = { budgets: db.budgets };
       break;
     }
     case 'deleteAnchor': db.anchors = db.anchors.filter((a) => a.id !== p.id); out = { anchors: db.anchors }; break;

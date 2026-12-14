@@ -10,6 +10,7 @@ import { renderHome } from './views/home.js';
 import { renderTransactions, setFiltersFromHash } from './views/transactions.js';
 import { renderInbox } from './views/inbox.js';
 import { renderAccounts } from './views/accounts.js';
+import { renderBudget } from './views/budget.js';
 import { renderSettings } from './views/settings.js';
 import { renderSetup } from './views/setup.js';
 import { openEditor } from './views/editor.js';
@@ -18,8 +19,10 @@ const ROUTES = {
   home: { title: 'Home', render: renderHome },
   tx: { title: 'Transactions', render: renderTransactions },
   accounts: { title: 'Accounts', render: renderAccounts },
-  inbox: { title: 'Inbox', render: renderInbox },
-  settings: { title: 'Settings', render: renderSettings },
+  budget: { title: 'Budget', render: renderBudget },
+  inbox: { title: 'Inbox', render: renderInbox, tab: 'home' },
+  more: { title: 'More', render: renderSettings },
+  settings: { title: 'More', render: renderSettings, tab: 'more' }, // old links
 };
 
 const $ = (s) => document.querySelector(s);
@@ -43,7 +46,8 @@ function render() {
   if (name === 'tx' && lastRenderedRoute !== location.hash) setFiltersFromHash(params);
   const route = ROUTES[name];
   $('#title').textContent = route.title + (isMock() ? ' (demo)' : '');
-  document.querySelectorAll('.tabbar a').forEach((a) => a.setAttribute('aria-current', a.dataset.route === name ? 'page' : 'false'));
+  const tab = route.tab || name;
+  document.querySelectorAll('.tabbar a').forEach((a) => a.setAttribute('aria-current', a.dataset.route === tab ? 'page' : 'false'));
   const keepScroll = lastRenderedRoute === location.hash;
   const y = window.scrollY;
   // Keep the search box focused while results redraw.

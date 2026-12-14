@@ -18,6 +18,7 @@ export const state = {
   anchors: [],
   rates: {},
   splitLinks: [],
+  budgets: [],
   loadedAt: '',
   syncing: false,
   error: null,
@@ -28,9 +29,9 @@ export function subscribe(fn) { listeners.add(fn); return () => listeners.delete
 function emit() { listeners.forEach((fn) => fn(state)); }
 
 function persist() {
-  const { transactions, categories, rules, config, loadedAt, accounts, anchors, rates, splitLinks } = state;
+  const { transactions, categories, rules, config, loadedAt, accounts, anchors, rates, splitLinks, budgets } = state;
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ transactions: transactions.filter((t) => !t._pending), categories, rules, config, loadedAt, accounts, anchors, rates, splitLinks }));
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ transactions: transactions.filter((t) => !t._pending), categories, rules, config, loadedAt, accounts, anchors, rates, splitLinks, budgets }));
     localStorage.setItem(OUTBOX_KEY, JSON.stringify(state.outbox));
   } catch { /* storage full: the app still works, just without the offline copy */ }
 }
@@ -49,7 +50,7 @@ export function loadCache() {
 export function clearCache() {
   localStorage.removeItem(CACHE_KEY);
   localStorage.removeItem(OUTBOX_KEY);
-  Object.assign(state, { transactions: [], categories: [], rules: [], outbox: [], loadedAt: '', accounts: [], anchors: [], rates: {}, splitLinks: [] });
+  Object.assign(state, { transactions: [], categories: [], rules: [], outbox: [], loadedAt: '', accounts: [], anchors: [], rates: {}, splitLinks: [], budgets: [] });
 }
 
 export async function refresh() {
@@ -69,6 +70,7 @@ export async function refresh() {
     state.anchors = data.anchors || [];
     state.rates = data.rates || {};
     state.splitLinks = data.splitLinks || [];
+    state.budgets = data.budgets || [];
     state.loadedAt = new Date().toISOString();
     persist();
   } catch (e) {
@@ -262,6 +264,16 @@ export async function saveWallet(currency) {
 export async function removeWallet(currency) {
   const res = await call('removeWallet', { currency });
   state.accounts = res.accounts;
+  persist();
+  emit();
+}
+
+// ---------- budget ----------
+
+/** Sets the one monthly budget from this month on (0 means no budget). */
+export async function setBudget(amount) {
+  const res = await call('setBudget', { amount });
+  state.budgets = res.budgets;
   persist();
   emit();
 }

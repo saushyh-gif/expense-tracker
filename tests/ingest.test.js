@@ -58,13 +58,15 @@ describe('setupSheet', () => {
     assert.equal(headers[headers.length - 1], 'tags');
   });
 
-  test('Summary has a SUMIFS per category and month plus allowance rows', () => {
+  test('Summary has a SUMIFS per category and month plus the overall budget rows', () => {
     const gas = freshEnv();
     const rows = gas.sheet('Summary').getDataRange().getValues();
     const food = rows.find((r) => r[0] === 'Food');
     assert.match(food[1], /^=SUMIFS\(Transactions!\$Q:\$Q,Transactions!\$G:\$G,\$A\d+,Transactions!\$E:\$E,"out"/);
-    assert.match(food[13], /VLOOKUP/);
-    assert.ok(rows.find((r) => r[0] === 'Allowance left'));
+    assert.equal(food.length, 13, 'no per-category budget column');
+    assert.match(rows.find((r) => r[0] === 'Monthly budget')[1], /Budgets!/);
+    assert.match(rows.find((r) => r[0] === 'Not in budget (one-offs)')[1], /TRUE/);
+    assert.ok(rows.find((r) => r[0] === 'Budget left'));
     assert.ok(rows.find((r) => r[0] === 'Total income'));
   });
 });

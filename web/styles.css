@@ -18,6 +18,8 @@
   --warn-ink: #8a5a00;
   --critical-ink: #b42324;
   --income-ink: #006c10;
+  --good-ink: #006c10;
+  --liq-ink: #0b0b0c;
   --muted-dot: #c4c8ce;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 4px 16px rgba(0, 0, 0, 0.04);
   --radius: 16px;
@@ -45,6 +47,8 @@
     --warn-ink: #fbb315;
     --critical-ink: #f07a7b;
     --income-ink: #3fcf58;
+    --good-ink: #53c556;
+    --liq-ink: #ffffff;
     --muted-dot: #4a4d52;
     --shadow: none;
   }
@@ -441,3 +445,53 @@ table.simple .r { text-align: right; }
 .link-row .link-main { overflow: hidden; }
 .link-amt { flex: none; font-weight: 600; }
 .link-amt .link-sub { font-weight: 400; }
+
+/* Budget (v2 M5): one monthly budget, liquid circle */
+.monthnav { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; }
+.monthnav button { border: 0; background: var(--surface); color: var(--text); width: 44px; height: 44px; border-radius: 22px; font-size: 20px; box-shadow: var(--shadow); }
+.monthnav button:disabled { opacity: 0.35; }
+.monthnav b { font-size: 17px; }
+.budget-big { display: flex; flex-direction: column; align-items: center; padding: 8px 0 4px; }
+.budget-status { margin: 10px 0 0; }
+.budget-compact { display: flex; align-items: center; gap: 16px; }
+.budget-compact p { margin: 0; }
+.budget-left { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.budget-left span { font-size: 14px; font-weight: 400; color: var(--text-2); }
+.budget-left.neg { color: var(--critical-ink); }
+.budget-compact .budget-status { margin: 4px 0; }
+.budget-card { display: block; color: inherit; text-decoration: none; }
+.budget-card .card-more { font-size: 22px; color: var(--accent); }
+.fig { position: relative; display: inline-grid; flex: none; }
+.fig-below { display: flex; flex-direction: column; align-items: center; text-align: center; margin-top: 10px; }
+.fig-amt { font-size: 30px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fig-amt.over { color: var(--critical-ink); }
+.fig-sub { font-size: 13px; color: var(--text-2); margin-top: 2px; }
+.liq-pct { font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; font-family: inherit; }
+.wave { animation: wave 2.4s linear infinite; }
+@keyframes wave { from { transform: translateX(0); } to { transform: translateX(var(--wl)); } }
+@media (prefers-reduced-motion: reduce) { .wave { animation: none; } }
+.status { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; }
+.status svg { width: 16px; height: 16px; flex: none; }
+.status-good { color: var(--good-ink); }
+.status-warn { color: var(--warn-ink); }
+.status-critical, .status-over { color: var(--critical-ink); }
+.status.muted { color: var(--text-2); }
+.stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 14px 0 12px; }
+.stat { background: var(--surface-2); border-radius: 14px; padding: 10px 12px; }
+.stat-label { font-size: 13px; color: var(--text-2); }
+.stat b { display: block; font-size: 18px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.budget-history td, .budget-history th { padding: 10px 14px; }
+.budget-history tr[data-goto] { cursor: pointer; }
+.budget-history .r { text-align: right; font-variant-numeric: tabular-nums; }
+.excl-action { padding: 0 14px 12px 40px; list-style: none; }
+.badge-excl { background: var(--surface-2); color: var(--text-2); }
+a.settings-row { color: inherit; text-decoration: none; }
+.toggle-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.toggle-row .grow { flex: 1; font-size: 15px; }
+.hint-inline { font-size: 13px; color: var(--text-2); }
+.switch { appearance: none; -webkit-appearance: none; width: 51px; height: 31px; border-radius: 16px; background: var(--meter-track); position: relative; flex: none; transition: background 0.2s; margin: 0; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 14px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: transform 0.2s; }
+.switch:checked { background: var(--good); }
+.switch:checked::after { transform: translateX(20px); }
+.meter-plain { background: var(--accent); }
+.budget-card .card-head { padding: 0 0 10px; }

@@ -1,11 +1,12 @@
-// Settings: allowance, categories with budgets, payee rules, export, connection.
+// More: the budget and Inbox links, categories, payee rules, export, connection.
 
-import { state, saveCategory, deleteCategory, saveRule, deleteRule, setConfig, refresh, clearCache } from '../store.js';
+import { state, saveCategory, deleteCategory, saveRule, deleteRule, refresh, clearCache } from '../store.js';
 import { escapeHtml, money, relativeTime } from '../format.js';
 import { openSheet, toast, errorToast, confirmSheet, withBusy, categoryOptions } from '../ui.js';
 import { getConnection, forgetConnection, isMock } from '../api.js';
 import { resetMockData } from '../mock.js';
 import { downloadCsv } from './transactions.js';
+import { budgetFor, monthKeyAt } from '../budget.js';
 
 const PALETTE = ['#F97316', '#3B82F6', '#22C55E', '#EC4899', '#A855F7', '#6366F1', '#14B8A6', '#16A34A', '#0EA5E9', '#F59E0B', '#EF4444', '#6B7280'];
 
@@ -16,29 +17,27 @@ function ruleTarget(r) {
   return (r.type === 'transfer' ? `Transfer: ${r.to_account}` : r.category) + dir;
 }
 
+function budgetText() {
+  const b = budgetFor(state.budgets, monthKeyAt(Date.now()), state.config.monthly_allowance);
+  return b > 0 ? `${money(b)} a month` : 'Not set';
+}
+
 export function renderSettings(view) {
   const c = state.config;
   const conn = getConnection();
   view.innerHTML = `
-    <section class="card">
-      <h2 class="card-title">Allowance</h2>
-      <form class="inline-form" data-allowance>
-        <label class="field"><span>Monthly allowance (SGD)</span>
-          <input name="allowance" inputmode="decimal" value="${escapeHtml(c.monthly_allowance || '')}" placeholder="e.g. 600"></label>
-        <label class="field"><span>Period starts on day</span>
-          <input name="reset" inputmode="numeric" value="${escapeHtml(c.allowance_reset_day || 1)}"></label>
-        <button class="btn btn-primary" type="submit">Save</button>
-      </form>
-      <p class="hint">Use day 1 for calendar months, or the day your allowance arrives (1 to 28).</p>
+    <section class="card card-flush">
+      <a class="settings-row" href="#budget"><span>Monthly budget</span><span class="muted">${escapeHtml(budgetText())} ›</span></a>
+      <a class="settings-row" href="#inbox"><span>Inbox</span><span class="muted">Categorise, duplicates, splits ›</span></a>
     </section>
 
     <section class="card card-flush">
-      <div class="card-head"><h2 class="card-title">Categories and budgets</h2><button type="button" class="link-btn" data-add-cat>Add</button></div>
+      <div class="card-head"><h2 class="card-title">Categories</h2><button type="button" class="link-btn" data-add-cat>Add</button></div>
       <ul class="settings-list">
         ${state.categories.map((cat) => `
           <li><button type="button" class="settings-row" data-cat="${escapeHtml(cat.name)}">
             <span><i class="dot" style="background:${escapeHtml(cat.colour)}"></i>${escapeHtml(cat.name)}</span>
-            <span class="muted">${cat.type === 'income' ? 'Income' : cat.type === 'both' ? 'In and out' : 'Spending'}${cat.budget !== '' && cat.budget !== null && Number(cat.budget) > 0 ? ` · ${money(cat.budget, 'SGD', { decimals: 0 })}/mo` : ''}</span>
+            <span class="muted">${cat.type === 'income' ? 'Income' : cat.type === 'both' ? 'In and out' : 'Spending'}</span>
           </button></li>`).join('')}
       </ul>
     </section>
@@ -75,22 +74,6 @@ export function renderSettings(view) {
     </section>
     <p class="footnote">Expense Tracker · all amounts in SGD unless shown</p>`;
 
-  view.querySelector('[data-allowance]').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = e.target.elements;
-    const allowance = Number(f.allowance.value || 0);
-    const reset = Number(f.reset.value || 1);
-    if (!(allowance >= 0)) return errorToast(new Error('Allowance must be a number'));
-    if (!(reset >= 1 && reset <= 28 && Number.isInteger(reset))) return errorToast(new Error('Day must be a whole number from 1 to 28'));
-    await withBusy(e.target.querySelector('button'), async () => {
-      try {
-        await setConfig('monthly_allowance', allowance);
-        await setConfig('allowance_reset_day', reset);
-        toast('Allowance saved');
-      } catch (err) { errorToast(err); }
-    });
-  });
-
   view.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', () => openCategory(state.categories.find((x) => x.name === b.dataset.cat))));
   view.querySelector('[data-add-cat]').addEventListener('click', () => openCategory(null));
   view.querySelector('[data-add-rule]').addEventListener('click', openRule);
@@ -122,7 +105,6 @@ function openCategory(cat) {
         <div class="seg seg-3" role="radiogroup" aria-label="Type">
           ${[['expense', 'Spending'], ['income', 'Income'], ['both', 'Both']].map(([v, l]) => `<label><input type="radio" name="type" value="${v}"${c.type === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}
         </div>
-        <label class="field"><span>Monthly budget in SGD (optional)</span><input name="budget" inputmode="decimal" value="${escapeHtml(c.budget ?? '')}" placeholder="No budget"></label>
         <fieldset class="field"><legend>Colour</legend>
           <div class="swatches">${PALETTE.map((p) => `<label class="swatch"><input type="radio" name="colour" value="${p}"${p.toLowerCase() === String(c.colour).toLowerCase() ? ' checked' : ''}><span style="background:${p}" aria-label="${p}"></span></label>`).join('')}</div>
         </fieldset>
@@ -143,8 +125,7 @@ function openCategory(cat) {
     const f = form.elements;
     const name = f.name.value.trim();
     if (!name) { err.textContent = 'Give it a name.'; err.hidden = false; return; }
-    const budget = f.budget.value.trim() === '' ? '' : Number(f.budget.value);
-    if (budget !== '' && !(budget >= 0)) { err.textContent = 'Budget must be a number.'; err.hidden = false; return; }
+    const budget = c.budget ?? ''; // per-category budgets are retired; keep whatever the Sheet has
     await withBusy(form.querySelector('[type="submit"]'), async () => {
       try {
         await saveCategory({ name, type: f.type.value, colour: f.colour.value || c.colour, budget, oldName: isNew ? undefined : c.name });

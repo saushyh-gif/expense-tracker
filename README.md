@@ -1,10 +1,10 @@
 # Expense Tracker
 
-A free personal expense and allowance tracker for Singapore.
+A free personal expense and budget tracker for Singapore.
 
 - **Google Sheet** is the database. You can read and edit it in the Sheets app any time.
 - **Google Apps Script** (inside the Sheet) checks Gmail every 5 minutes for DBS/POSB alert emails and adds them, and runs a small JSON API.
-- **An iPhone home-screen app** (a web app hosted free on GitHub Pages) shows how much allowance is left, spending by category against budgets, and lets you add, edit and delete in seconds.
+- **An iPhone home-screen app** (a web app hosted free on GitHub Pages) shows your account balances, how much of your monthly budget is left, spending by category, and lets you add, edit and delete in seconds.
 - **An iPhone Shortcut** captures every Apple Pay tap, including YouTrip spends in foreign currency.
 
 No server to run, no App Store, no Xcode, no cost.
@@ -99,7 +99,7 @@ Plan about 45 minutes. Commands are for **PowerShell** on Windows, run inside th
 
 12. **Import recent emails now** instead of waiting: pick **Ingest.gs**, function **ingestEmails**, **Run**. The first run looks back 60 days (change `backfill_days` in the Config tab before this step if you want more or less). Open the Transactions tab: your DBS alerts are there.
 
-13. **Set your allowance** (optional now, you can also do it in the app): in the **Config** tab, type your monthly allowance next to `monthly_allowance`, for example `600`. If your allowance arrives on, say, the 25th, set `allowance_reset_day` to `25`. Add monthly budgets per category in the **Categories** tab's `budget` column if you like.
+13. **Set your monthly budget** later in the app (Budget tab > Set a budget). It is one amount for each calendar month.
 
 ### Part C: put the API online
 
@@ -158,6 +158,8 @@ Want to try the app before connecting? Open it with `?mock=1` at the end of the 
 - **Accounts:** tap **Update balance** and type what your DBS/POSB or YouTrip app shows. From then on the balance is that number plus every transaction after it, and the app tells you how far off it was ("You were S$12.30 off"). Do it whenever you like; History shows each update. **+ Add wallet** adds a YouTrip currency. The total converts YouTrip wallets to SGD with rates taken once a day, so it is approximate. Savings is not tracked.
 - **Home account:** the card at the top of Home shows one account. Tap its name to pick another, or All accounts for the total. The choice is kept on the phone.
 - **Inbox:** bank alerts from unknown payees land here without a category. Tap a category chip once. Tick "Always use this for ..." first to create a payee rule, which also categorises any other waiting items from the same payee. Money you moved to your own account (for example the FAST transfers to Savings) gets **To Savings** or **To YouTrip** instead: it becomes a transfer.
+- **Tabs:** Home, Transactions, Accounts, Budget and More. Things to review (categorise, possible duplicates, repayments to link) show as a strip at the top of Home and as a red number on the Home tab; tap it for the Inbox.
+- **Budget:** one amount for the whole month (Budget > Set a budget). The circle drains as you spend and changes colour: green with more than half left, yellow at 20 to 50%, red under 20%, and "Over budget" below zero. It counts your share of every expense (after split repayments) from all accounts in SGD. Transfers and income never count. Changing the amount applies from this month on; past months keep theirs. For a one-off like a flight, open it and switch on **Leave out of budget**: it still counts in spending, and the Budget screen lists it with a **Count it in the budget** button.
 - **Splits:** you paid S$84 for dinner and three friends PayNow you S$21 each. Give each PayNow the **Split** category (the Inbox then opens the linking sheet straight away), and link it to the dinner. Your share (S$21) is what counts as spending, in the month of the dinner; the linked repayments do not count as income. Balances still show the full amounts, because that money really moved. One repayment can cover several meals, and one meal can take several repayments. Open an expense and tap **Add repayment**, or a repayment and tap **Link**, to see or change the links. Unlinked repayments wait in the Inbox under **Needs linking**.
 - **Transfers:** money between your own accounts (Spending, YouTrip wallets, Savings) is never spending or income, so it stays out of every total and only moves balances. Add one with **+ > Transfer** (pick From and To; when the currencies differ, also type the amount that arrived, for example S$100 became JPY 11,250). To fix an existing row, open it and switch it to **Transfer**. Tick "Always treat this payee as a transfer" to make the next ones automatic. Transactions > **Transfers** lists them.
 - **Possible duplicates** (for example you typed a purchase and Apple Pay also captured it) wait in the Inbox and are left out of totals until you choose.
@@ -165,7 +167,7 @@ Want to try the app before connecting? Open it with `?mock=1` at the end of the 
 - **Pull down** on any screen to refresh.
 - **Offline:** the app opens with your last synced data. Things you add offline are kept on the phone and sent when you are back online.
 - **In the Sheet:** type new rows straight into the Transactions tab (date, amount, payee, category is enough). They get an id and defaults automatically. Any row you edit by hand is marked `user_edited` = TRUE and email imports never change it.
-- **Summary tab:** categories down the side, the last 12 months across, budget in the last column, then total spent, income, net and allowance left. It updates by itself.
+- **Summary tab:** categories down the side, the last 12 months across, then total spent, income, net, the monthly budget, one-offs left out of it, and budget left. It updates by itself.
 
 ## Updating the code
 
@@ -229,7 +231,7 @@ The web app is deployed for **Anyone**, which means anyone on the internet who l
 
 - Every request without the exact secret gets `unauthorised` and no data. The secret is compared in constant time and only travels inside the request body over HTTPS, never in a URL, so it does not end up in browser history or server logs.
 - **If the secret leaks** (a screenshot, a shared Shortcut, someone using your unlocked phone), that person can read, change and delete your transactions until you change it. They cannot read your Gmail or other files: the script only exposes the actions in `Api.js`.
-- **To change it:** run `rotateSecret` in the Apps Script editor, then reconnect the app (Settings > Disconnect, then connect) and update the Shortcut.
+- **To change it:** run `rotateSecret` in the Apps Script editor, then reconnect the app (More > Disconnect, then connect) and update the Shortcut.
 - The URL is long and random but not secret enough on its own; treat it like an address, and the secret like the key.
 - The script runs as you, so a bug in it could in theory misuse its three permissions (read Gmail, edit this one Sheet, manage its own triggers). It cannot send email, see other files, or reach other websites.
 
@@ -267,6 +269,7 @@ apps-script/          Code that runs inside Google (pushed with clasp)
   Migrate.js          migrateV2(): one-off v2 upgrade with backup
   Accounts.js         Wallets, balances you enter, daily rate snapshot
   Splits.js           Links between split repayments and expenses, with guard rails
+  Budget.js           The one monthly budget (Budgets tab)
   Triggers.js         installTriggers(), setupSecret(), onEdit()
   appsscript.json     Manifest: timezone, scopes, web app settings
 web/                  The iPhone app (static files, no build step)

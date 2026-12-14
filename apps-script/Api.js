@@ -32,6 +32,7 @@ function apiActions_() {
     linkSplit: apiLinkSplit_,
     unlinkSplit: apiUnlinkSplit_,
     restoreSplitLinks: apiRestoreSplitLinks_,
+    setBudget: apiSetBudget_,
   };
 }
 
@@ -151,6 +152,7 @@ function apiBootstrap_() {
     anchors: readAnchors(),
     rates: readRateSnapshot(),
     splitLinks: readSplitLinks(),
+    budgets: readBudgets(),
     serverTime: nowSgtIso(),
   };
 }

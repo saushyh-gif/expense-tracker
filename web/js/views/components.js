@@ -42,6 +42,7 @@ export function txRow(t, { showDate = false } = {}) {
   const badges = [
     back ? `<span class="badge badge-split">Split, ${escapeHtml(money(back))} back</span>` : '',
     isSplitRepayment(t) && full !== null ? (linked >= full - 0.004 ? '<span class="badge badge-split">Linked</span>' : '<span class="badge badge-warn">Needs linking</span>') : '',
+    t.exclude_from_budget === true ? '<span class="badge badge-excl">Not in budget</span>' : '',
     t._pending ? '<span class="badge">Not synced</span>' : '',
     t.dup_of ? '<span class="badge badge-warn">Duplicate?</span>' : '',
     !t.category && !t.dup_of ? '<span class="badge">No category</span>' : '',

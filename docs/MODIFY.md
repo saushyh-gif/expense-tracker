@@ -10,12 +10,13 @@ npm test
 
 | Want to | Do this |
 |---|---|
-| Add, rename or recolour a category | App: Settings > Categories > Add, or tap one. Or type a row in the Categories tab (name, type, colour, budget). |
+| Add, rename or recolour a category | App: More > Categories > Add, or tap one. Or type a row in the Categories tab (name, type, colour). Its `budget` column is no longer used. |
 | Set a budget for a category | Same place: the budget field (monthly, SGD). Leave empty for no budget. |
-| Change your allowance or the day it resets | App: Settings > Allowance. Or the Config tab. |
-| Always put a payee in a category | Tick "Always use this category" when categorising, or Settings > Payee rules > Add. Patterns are case-insensitive "contains" matches; wrap in slashes for a regular expression, like `/^GRAB\*/`. Rules run top to bottom in the PayeeRules tab, so drag a row up to give it priority. |
+| Change the monthly budget | App: Budget > Change budget (from this month on). Or the Budgets tab: one row per month it changed (`month` as text like 2026-12, `amount`); each month uses the latest row on or before it. Budget months are calendar months. |
+| Leave a one-off out of the budget | Open it and switch on "Leave out of budget", or tick `exclude_from_budget` in the Sheet. |
+| Always put a payee in a category | Tick "Always use this category" when categorising, or More > Payee rules > Add. Patterns are case-insensitive "contains" matches; wrap in slashes for a regular expression, like `/^GRAB\*/`. Rules run top to bottom in the PayeeRules tab, so drag a row up to give it priority. |
 | Map an Apple Pay card to an account | `card_account_map` in Config: one line per card, `card words=Account`, for example `YouTrip=YouTrip`. Accounts are Spending, YouTrip and Savings; other cards go to Spending. |
-| Treat a payee as a transfer (not spending) | Inbox > **To Savings**, or open the row and switch it to Transfer, with "Always ..." ticked. Or Settings > Payee rules > Add and pick "Transfer to or from ...". In the Sheet: PayeeRules row with `type` = transfer and `to_account` = Savings or YouTrip. |
+| Treat a payee as a transfer (not spending) | Inbox > **To Savings**, or open the row and switch it to Transfer, with "Always ..." ticked. Or More > Payee rules > Add and pick "Transfer to or from ...". In the Sheet: PayeeRules row with `type` = transfer and `to_account` = Savings or YouTrip. |
 | Make the Summary tab leave transfers out again after editing it by hand | Run `buildSummary` in the editor. It also rebuilds by itself once after an update that changes its formulas (Config `summary_version`). |
 | Fix a split link by hand | SplitLinks tab: one row per link (expense_id, repayment_id, amount_sgd). Delete a row to unlink. The app checks that links never add up to more than either row; a hand edit that breaks that is shown capped at S$0.00 share. |
 | One payee, different categories for money in and out | In the PayeeRules tab, add two rows with the same pattern and set `direction` to `in` on one and `out` on the other. Blank means both. |

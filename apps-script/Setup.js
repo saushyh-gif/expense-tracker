@@ -47,7 +47,7 @@ var SEED_FX = ['USD', 'JPY', 'KRW', 'MYR', 'THB', 'EUR', 'GBP', 'AUD', 'CNY', 'H
 
 var SUMMARY_MONTHS = 12;
 // Bump when buildSummary's formulas change; the 5-minute job then rebuilds the Summary tab once.
-var SUMMARY_VERSION = 2;
+var SUMMARY_VERSION = 3;
 
 function setupSheet() {
   var ss = spreadsheet_();
@@ -178,8 +178,8 @@ function formatTransactions_(tx, cats) {
 }
 
 /**
- * Rebuilds the Summary tab: categories as rows, the last 12 months as columns,
- * budget in the last column, then totals and allowance rows. Formulas only.
+ * Rebuilds the Summary tab: categories as rows, the last 12 months as columns, then totals and
+ * the one overall monthly budget (from the Budgets tab). Formulas only.
  */
 function buildSummary() {
   var ss = spreadsheet_();
@@ -188,7 +188,6 @@ function buildSummary() {
   sheet.setConditionalFormatRules([]);
 
   var t = headerMap_(tab_(TABS.tx));
-  var c = headerMap_(tab_(TABS.categories));
   var T = function (name) { return "Transactions!$" + t[name].letter + ':$' + t[name].letter; };
   var categories = readCategories();
   var spendCats = categories.filter(function (x) { return x.type !== 'income'; }).map(function (x) { return x.name; });
@@ -196,8 +195,7 @@ function buildSummary() {
 
   var monthCols = [];
   for (var m = 0; m < SUMMARY_MONTHS; m++) monthCols.push(colLetter_(m + 2));
-  var budgetCol = colLetter_(SUMMARY_MONTHS + 2);
-  var width = SUMMARY_MONTHS + 2;
+  var width = SUMMARY_MONTHS + 1;
 
   // Transfers between your own accounts are neither spending nor income.
   var notTransfer = t.type ? ',' + T('type') + ',"<>transfer"' : '';
@@ -211,55 +209,65 @@ function buildSummary() {
   monthCols.forEach(function (col, i) {
     header.push(i === 0 ? '=DATE(YEAR(TODAY()),MONTH(TODAY())-' + (SUMMARY_MONTHS - 1) + ',1)' : '=EDATE(' + monthCols[i - 1] + '1,1)');
   });
-  header.push('Monthly budget');
   rows.push(header);
 
   var section = function (label) { var r = [label]; for (var i = 1; i < width; i++) r.push(''); rows.push(r); };
-  var catRow = function (name, direction, withBudget) {
+  var catRow = function (name, direction) {
     var r = rows.length + 1;
     var line = [name];
     monthCols.forEach(function (col) { line.push(sumifs('$A' + r, direction, col)); });
-    line.push(withBudget ? '=IFERROR(VLOOKUP($A' + r + ',Categories!$A:$' + c.budget.letter + ',' + c.budget.index + ',FALSE),"")' : '');
     rows.push(line);
   };
   var blankCatRow = function (label, direction) {
     var line = [label];
     monthCols.forEach(function (col) { line.push(sumifs('""', direction, col)); });
-    line.push('');
     rows.push(line);
   };
   var totalRow = function (label, from, to) {
     var line = [label];
     monthCols.forEach(function (col) { line.push(to >= from ? '=SUM(' + col + from + ':' + col + to + ')' : 0); });
-    line.push('');
     rows.push(line);
     return rows.length;
   };
 
   section('SPENDING');
   var spendStart = rows.length + 1;
-  spendCats.forEach(function (n) { catRow(n, 'out', true); });
-  var spendCatEnd = rows.length;
+  spendCats.forEach(function (n) { catRow(n, 'out'); });
   blankCatRow('Needs categorising', 'out');
   var spentRow = totalRow('Total spent', spendStart, rows.length);
 
   section('INCOME');
   var incomeStart = rows.length + 1;
-  incomeCats.forEach(function (n) { catRow(n, 'in', false); });
+  incomeCats.forEach(function (n) { catRow(n, 'in'); });
   blankCatRow('Needs categorising', 'in');
   var incomeRow = totalRow('Total income', incomeStart, rows.length);
 
-  section('ALLOWANCE');
+  section('BUDGET');
   var line = ['Net (income minus spent)'];
   monthCols.forEach(function (col) { line.push('=' + col + incomeRow + '-' + col + spentRow); });
-  line.push(''); rows.push(line);
-  var allowanceRow = rows.length + 1;
-  line = ['Monthly allowance'];
-  monthCols.forEach(function () { line.push('=IFERROR(VALUE(VLOOKUP("monthly_allowance",Config!$A:$B,2,FALSE)),0)'); });
-  line.push(''); rows.push(line);
-  line = ['Allowance left'];
-  monthCols.forEach(function (col) { line.push('=' + col + allowanceRow + '-' + col + spentRow); });
-  line.push(''); rows.push(line);
+  rows.push(line);
+  // The budget for a month is the latest Budgets row for that month or before it.
+  var hasBudgets = !!ss.getSheetByName(TABS.budgets);
+  var budgetRow = rows.length + 1;
+  line = ['Monthly budget'];
+  monthCols.forEach(function (col) {
+    line.push(hasBudgets
+      ? '=IFERROR(VLOOKUP(TEXT(' + col + '$1,"yyyy-mm"),SORT(FILTER(Budgets!$A$2:$B,Budgets!$A$2:$A<>""),1,TRUE),2,TRUE),0)'
+      : '=IFERROR(VALUE(VLOOKUP("monthly_allowance",Config!$A:$B,2,FALSE)),0)');
+  });
+  rows.push(line);
+  var excludedRow = rows.length + 1;
+  line = ['Not in budget (one-offs)'];
+  monthCols.forEach(function (col) {
+    line.push(t.exclude_from_budget
+      ? '=SUMIFS(' + T('amount_sgd') + ',' + T('exclude_from_budget') + ',TRUE,' + T('direction') + ',"out",' + T('deleted') + ',FALSE,' + T('dup_of') + ',""' + notTransfer +
+        ',' + T('datetime') + ',">="&' + col + '$1,' + T('datetime') + ',"<"&EDATE(' + col + '$1,1))'
+      : 0);
+  });
+  rows.push(line);
+  line = ['Budget left'];
+  monthCols.forEach(function (col) { line.push('=' + col + budgetRow + '-(' + col + spentRow + '-' + col + excludedRow + ')'); });
+  rows.push(line);
 
   sheet.getRange(1, 1, rows.length, width).setValues(rows);
   sheet.getRange(1, 2, 1, SUMMARY_MONTHS).setNumberFormat('mmm yy');
@@ -268,15 +276,13 @@ function buildSummary() {
   [spentRow, incomeRow].forEach(function (r) { sheet.getRange(r, 1, 1, width).setFontWeight('bold'); });
   sheet.setFrozenRows(1);
   sheet.setFrozenColumns(1);
-  if (spendCatEnd >= spendStart) {
-    sheet.setConditionalFormatRules([
-      SpreadsheetApp.newConditionalFormatRule()
-        .whenFormulaSatisfied('=AND($' + budgetCol + spendStart + '<>"",B' + spendStart + '>$' + budgetCol + spendStart + ')')
-        .setBackground('#FECACA')
-        .setRanges([sheet.getRange(spendStart, 2, spendCatEnd - spendStart + 1, SUMMARY_MONTHS)])
-        .build(),
-    ]);
-  }
+  sheet.setConditionalFormatRules([
+    SpreadsheetApp.newConditionalFormatRule()
+      .whenNumberLessThan(0)
+      .setFontColor('#B42324')
+      .setRanges([sheet.getRange(rows.length, 2, 1, SUMMARY_MONTHS)])
+      .build(),
+  ]);
   if (t.type) setConfigValue('summary_version', SUMMARY_VERSION);
   return rows.length;
 }
