@@ -2,10 +2,11 @@
 // back. From an expense: pick the repayment(s) that pay it back. Shares are worked out from the
 // links (money.js), so linking changes your spending, never your balances.
 
-import { state, linkSplit, unlinkSplit, splitIdx } from '../store.js';
+import { state, linkSplit, unlinkSplit, splitIdx, updateTx } from '../store.js';
 import { escapeHtml, money, shortDate, monthLabel, sgtNowParts } from '../format.js';
 import { openSheet, toast, errorToast } from '../ui.js';
-import { isSplitExpense, isSplitRepayment, unlinkedOf, unrepaidOf, sgdValue } from '../money.js';
+import { isSplitExpense, isSplitRepayment, unlinkedOf, unrepaidOf, sgdValue, restCategory } from '../money.js';
+import { catColour } from '../charts.js';
 
 const DAY = 86400e3;
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -58,6 +59,10 @@ function openSheetFor(tx, mode) {
           ? `${escapeHtml(money(left))} ${isRep ? 'left to link' : 'not repaid yet'}`
           : (isRep ? 'All of it is linked.' : 'Fully repaid. Your share is S$0.00.')}</p>
       </div>
+      ${isRep && left > 0.004 && (linked.length || restCategory(self)) ? `<div class="split-box"><p>${restCategory(self)
+        ? `The rest, ${escapeHtml(money(left))}, counts as <strong>${escapeHtml(restCategory(self))}</strong> income.`
+        : 'Sent a bit more than they owed? Keep the rest as income, so it stops waiting to be linked.'}</p>
+        <button type="button" class="btn btn-sm" data-keep-rest>${restCategory(self) ? 'Change' : `Keep ${escapeHtml(money(left))} as income`}</button></div>` : ''}
       ${linked.length ? `
         <h3 class="section-title">Linked</h3>
         <ul class="link-list">${linked.map((l) => {
@@ -79,6 +84,7 @@ function openSheetFor(tx, mode) {
       <button type="button" class="btn btn-block" data-done>Done</button>`;
 
     root.querySelector('[data-done]').addEventListener('click', close);
+    root.querySelector('[data-keep-rest]')?.addEventListener('click', () => { close(); openKeepRest(self); });
     const search = root.querySelector('[data-q]');
     if (search) search.addEventListener('input', () => { q = search.value; const pos = search.selectionStart; draw(); const s = root.querySelector('[data-q]'); s.focus(); s.setSelectionRange(pos, pos); });
     root.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => { openId = openId === b.dataset.pick ? '' : b.dataset.pick; draw(); }));
@@ -138,4 +144,33 @@ function openSheetFor(tx, mode) {
 
   draw();
   return { close };
+}
+
+/**
+ * "Keep the rest as income": the part of a Split repayment not linked to any expense counts as
+ * income in the category you pick (for example Allowance), and leaves Needs linking. You can still
+ * link it later; whatever stays unlinked keeps counting under that category.
+ */
+export function openKeepRest(tx) {
+  const self = byId(tx.id) || tx;
+  const left = unlinkedOf(self, splitIdx()) || 0;
+  const current = restCategory(self);
+  const cats = state.categories.filter((c) => c.type !== 'expense' && c.name !== 'Split');
+  const { el, close } = openSheet({
+    title: 'Keep the rest as income',
+    body: `<p class="hint">${escapeHtml(money(left))} of the ${escapeHtml(money(sgdValue(self)))} from ${escapeHtml(self.counterparty || 'this repayment')} is not linked to an expense. Pick what it counts as. It still shows in cash flow as money in, and leaves Needs linking.</p>
+      <div class="chips-tap">${cats.map((c) => `<button type="button" class="chip-btn${c.name === current ? ' chip-on' : ''}" data-rest="${escapeHtml(c.name)}"><i class="dot" style="background:${escapeHtml(catColour(c))}"></i>${escapeHtml(c.name)}</button>`).join('')}</div>
+      ${current ? '<button type="button" class="btn btn-block" data-rest="">Do not keep it: back to Needs linking</button>' : ''}`,
+  });
+  el.querySelectorAll('[data-rest]').forEach((b) => b.addEventListener('click', async () => {
+    const name = b.dataset.rest;
+    try {
+      await updateTx(self.id, { rest_category: name });
+      close();
+      toast(name ? `${money(left)} kept as ${name}` : 'Back in Needs linking', {
+        action: 'Undo',
+        onAction: () => updateTx(self.id, { rest_category: current }).catch(errorToast),
+      });
+    } catch (e) { errorToast(e); }
+  }));
 }

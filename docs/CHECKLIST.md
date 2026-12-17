@@ -14,7 +14,7 @@ Small amounts are fine. Anything you add here can be deleted afterwards (swipe l
 ## 2. The Sheet
 
 - [ ] Tabs: Transactions, Categories, PayeeRules, Config, FX, ProcessedMessages, Summary, Accounts, BalanceAnchors, Budgets, SplitLinks.
-- [ ] Transactions ends with the v2 columns `type`, `account`, `wallet_currency`, `to_account`, `to_currency`, `to_amount`, `exclude_from_budget`, with dropdowns on `type` and `account`.
+- [ ] Transactions ends with the v2 columns `type`, `account`, `wallet_currency`, `to_account`, `to_currency`, `to_amount`, `exclude_from_budget`, `rest_category`, with dropdowns on `type` and `account`.
 - [ ] Config `last_backup` links to the copy made before the migration.
 - [ ] Summary has a row per category, Total spent, Total income, then Monthly budget, Not in budget (one-offs) and Budget left.
 
@@ -52,6 +52,7 @@ Small amounts are fine. Anything you add here can be deleted afterwards (swipe l
 - [ ] Edit "Checklist coffee" to S$6.00: balance, Budget left, donut and Cash flow all follow.
 - [ ] Swipe left on it, Delete, then **Undo**: it comes back, and every number with it.
 - [ ] Delete one of the dinner repayments: the dinner now shows S$10 back and your share is S$20. Undo restores the link.
+- [ ] Your real "GUAN SOK NEE" S$100 (linked S$95.20): tap **Keep the rest as income**, pick Allowance. It leaves Needs linking, the row shows "Linked, rest Allowance", and the Summary's Allowance row for December goes up by S$4.80 while the Split row does not.
 
 ## 8. Budget
 

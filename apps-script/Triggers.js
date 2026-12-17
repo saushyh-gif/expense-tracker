@@ -8,7 +8,7 @@
 // Editing one of these columns by hand marks the row as yours (user_edited = TRUE),
 // so email ingestion will never change it.
 var USER_EDITABLE_FIELDS = ['datetime', 'amount', 'currency', 'direction', 'counterparty', 'category', 'notes', 'amount_sgd', 'deleted',
-  'type', 'account', 'wallet_currency', 'to_account', 'to_currency', 'to_amount', 'exclude_from_budget'];
+  'type', 'account', 'wallet_currency', 'to_account', 'to_currency', 'to_amount', 'exclude_from_budget', 'rest_category'];
 
 function installTriggers() {
   ScriptApp.getProjectTriggers().forEach(function (t) {

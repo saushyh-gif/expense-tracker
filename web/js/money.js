@@ -229,9 +229,15 @@ export function unrepaidOf(tx, idx) {
   return v === null ? null : Math.max(0, r2(v - ((idx && idx.exp[tx.id]) || 0)));
 }
 
+/**
+ * A friend sent more than the expenses it pays back: the unlinked rest is kept as income in this
+ * category (for example Allowance) instead of waiting in Needs linking. '' when not kept.
+ */
+export const restCategory = (tx) => (isSplitRepayment(tx) && tx.rest_category ? tx.rest_category : '');
+
 /** Split repayments with something left to link, newest first: the "Needs linking" list. */
 export function needsLinking(txs, idx) {
   return (txs || [])
-    .filter((t) => !t.deleted && !t.dup_of && isSplitRepayment(t) && (unlinkedOf(t, idx) || 0) > 0.004)
+    .filter((t) => !t.deleted && !t.dup_of && isSplitRepayment(t) && !restCategory(t) && (unlinkedOf(t, idx) || 0) > 0.004)
     .sort((a, b) => (a.datetime < b.datetime ? 1 : -1));
 }

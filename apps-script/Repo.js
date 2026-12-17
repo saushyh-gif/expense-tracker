@@ -27,6 +27,9 @@ var TX_HEADERS = [
   // v2 (added by migrateV2, see docs/MODIFY.md). Transfers use account/currency/amount as the
   // "from" side and to_account/to_currency/to_amount as the "to" side.
   'type', 'account', 'wallet_currency', 'to_account', 'to_currency', 'to_amount', 'exclude_from_budget',
+  // A Split repayment that paid back more than its expenses: the income category the unlinked
+  // rest counts under (for example Allowance). Blank: the rest waits in "Needs linking".
+  'rest_category',
 ];
 var CATEGORY_HEADERS = ['name', 'type', 'colour', 'budget'];
 var RULE_HEADERS = ['pattern', 'category', 'created_at', 'direction', 'type', 'to_account'];

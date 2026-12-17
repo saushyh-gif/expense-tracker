@@ -38,7 +38,7 @@ function apiActions_() {
 
 var READ_ONLY_ACTIONS = ['ping', 'bootstrap'];
 var EDITABLE_TX_FIELDS = ['datetime', 'amount', 'currency', 'direction', 'counterparty', 'category', 'notes', 'amount_sgd',
-  'type', 'account', 'wallet_currency', 'to_account', 'to_currency', 'to_amount', 'exclude_from_budget'];
+  'type', 'account', 'wallet_currency', 'to_account', 'to_currency', 'to_amount', 'exclude_from_budget', 'rest_category'];
 var V2_INPUT_FIELDS = ['type', 'account', 'wallet_currency', 'to_account', 'to_currency', 'to_amount', 'exclude_from_budget'];
 var EDITABLE_CONFIG = ['monthly_allowance', 'allowance_reset_day'];
 
@@ -206,6 +206,11 @@ function apiUpdate_(body) {
   ['wallet_currency', 'to_currency'].forEach(function (k) { if (patch[k]) patch[k] = String(patch[k]).toUpperCase(); });
   if (patch.to_amount !== undefined && patch.to_amount !== '') patch.to_amount = Math.abs(Number(patch.to_amount));
   if (patch.exclude_from_budget !== undefined) patch.exclude_from_budget = patch.exclude_from_budget === true;
+  if (patch.rest_category !== undefined) {
+    patch.rest_category = String(patch.rest_category || '');
+    // Sheets set up before this column existed get it now (appended, nothing moves).
+    if (headerMap_(tab_(TABS.tx)).rest_category === undefined) { ensureTab_(TABS.tx, TX_HEADERS); table = readTable(TABS.tx); row = findRow(table, 'id', body.id); }
+  }
   // Type changes ("Mark as transfer", or back to an expense) keep the other fields in step.
   var merged = {};
   Object.keys(row).forEach(function (k) { merged[k] = row[k]; });
@@ -414,6 +419,10 @@ function validateTxInput_(input, isNew) {
     if (input[k] !== undefined && input[k] !== '' && !/^[A-Za-z]{3}$/.test(String(input[k]))) fail_('Currency must be a 3-letter code like SGD');
   });
   if (input.to_amount !== undefined && input.to_amount !== '' && !(Number(input.to_amount) > 0)) fail_('The amount that arrived must be above 0');
+  if (input.rest_category) {
+    var restCat = readCategories().filter(function (c) { return c.name === input.rest_category; })[0];
+    if (!restCat || restCat.type === 'expense' || restCat.name === 'Split') fail_('Keep the rest as an income category other than Split');
+  }
   if (isNew && input.type === 'transfer') checkTransfer_(input);
   if (input.category) {
     var known = readCategories().some(function (c) { return c.name === input.category; });

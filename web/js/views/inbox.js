@@ -8,7 +8,7 @@ import { emptyState } from './components.js';
 import { toast, errorToast } from '../ui.js';
 import { openEditor } from './editor.js';
 import { transferPatch, needsLinking, unlinkedOf } from '../money.js';
-import { openLinkSheet } from './link.js';
+import { openLinkSheet, openKeepRest } from './link.js';
 
 /** Your own accounts a Spending row can be a transfer to (money out) or from (money in). */
 const transferTargets = () => ['Savings', ...((state.accounts || []).some((a) => a.account === 'YouTrip' && a.tracked !== false) ? ['YouTrip'] : [])];
@@ -37,7 +37,10 @@ export function renderInbox(view) {
         </span>
         <span class="mini-amt amt-in">${escapeHtml(txMoney(t))}</span>
       </button>
-      <button type="button" class="btn btn-primary btn-block" data-link="${escapeHtml(t.id)}">Link to what it pays back</button>
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary" data-link="${escapeHtml(t.id)}">Link to what it pays back</button>
+        ${(idx.rep[t.id] || 0) > 0 ? `<button type="button" class="btn" data-keep-rest="${escapeHtml(t.id)}">Keep the rest as income</button>` : ''}
+      </div>
     </article>`).join('');
   const byId = Object.fromEntries(state.transactions.map((t) => [t.id, t]));
 
@@ -81,6 +84,10 @@ export function renderInbox(view) {
   view.querySelectorAll('[data-link]').forEach((b) => b.addEventListener('click', () => {
     const t = state.transactions.find((x) => x.id === b.dataset.link);
     if (t) openLinkSheet(t);
+  }));
+  view.querySelectorAll('[data-keep-rest]').forEach((b) => b.addEventListener('click', () => {
+    const t = state.transactions.find((x) => x.id === b.dataset.keepRest);
+    if (t) openKeepRest(t);
   }));
 
   view.querySelectorAll('[data-dup]').forEach((card) => {

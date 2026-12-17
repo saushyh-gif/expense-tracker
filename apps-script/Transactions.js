@@ -260,5 +260,7 @@ function transferConsistency_(row) {
     var d = type === 'income' ? 'in' : 'out';
     if (row.direction !== d) p.direction = d;
   }
+  // "Keep the rest as income" only applies to a Split repayment.
+  if (row.rest_category && !(type === 'income' && row.category === 'Split')) p.rest_category = '';
   return p;
 }

@@ -4,8 +4,8 @@
 import { state, addTx, updateTx, deleteTx, splitIdx, LINKED_ERROR } from '../store.js';
 import { catColour } from '../charts.js';
 import { payeeSuggestions, typeOf } from '../stats.js';
-import { walletKey, txAccount, txWallet, isSplitExpense, isSplitRepayment, unlinkedOf, effectiveSgd, sgdValue } from '../money.js';
-import { openLinkSheet } from './link.js';
+import { walletKey, txAccount, txWallet, isSplitExpense, isSplitRepayment, unlinkedOf, effectiveSgd, sgdValue, restCategory } from '../money.js';
+import { openLinkSheet, openKeepRest } from './link.js';
 
 /** The split box on an existing expense or Split repayment: what is linked, and a button. */
 function splitBox(t) {
@@ -14,8 +14,15 @@ function splitBox(t) {
     const left = unlinkedOf(t, idx);
     if (left === null) return '';
     const linked = idx.rep[t.id] || 0;
-    return `<div class="split-box"><p>${linked ? `${escapeHtml(money(linked))} linked to expenses. ` : ''}${left > 0.004 ? `${escapeHtml(money(left))} not linked yet, so it counts as income.` : 'All linked: it lowers what you spent instead of counting as income.'}</p>
-      <button type="button" class="btn btn-sm" data-link-open>${left > 0.004 ? 'Link to what it pays back' : 'See links'}</button></div>`;
+    const rest = restCategory(t);
+    const text = left <= 0.004 ? 'All linked: it lowers what you spent instead of counting as income.'
+      : rest ? `The rest, ${escapeHtml(money(left))}, counts as <strong>${escapeHtml(rest)}</strong> income.`
+      : `${escapeHtml(money(left))} not linked yet, so it counts as income.`;
+    return `<div class="split-box"><p>${linked ? `${escapeHtml(money(linked))} linked to expenses. ` : ''}${text}</p>
+      <div class="btn-row">
+        <button type="button" class="btn btn-sm" data-link-open>${left > 0.004 && !rest ? 'Link to what it pays back' : 'See links'}</button>
+        ${left > 0.004 ? `<button type="button" class="btn btn-sm" data-keep-rest>${rest ? 'Change' : `Keep ${escapeHtml(money(left))} as income`}</button>` : ''}
+      </div></div>`;
   }
   if (isSplitExpense(t) && sgdValue(t) !== null) {
     const back = idx.exp[t.id] || 0;
@@ -288,6 +295,7 @@ export function openEditor(tx = null, preset = {}) {
 
   const linkBtn = form.querySelector('[data-link-open]');
   if (linkBtn) linkBtn.addEventListener('click', () => { close(); openLinkSheet(t); });
+  el.querySelector('[data-keep-rest]')?.addEventListener('click', () => { close(); openKeepRest(t); });
 
   const del = form.querySelector('[data-delete]');
   if (del) {

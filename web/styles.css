@@ -252,6 +252,8 @@ body.no-shell { padding-bottom: calc(var(--safe-bottom) + 24px); }
   border-radius: 20px; border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; font-size: 14px;
 }
 .chip-btn:active { background: var(--accent-soft); border-color: var(--accent); }
+.chip-btn.chip-on { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+.chips-tap .chip-btn { margin: 0 6px 8px 0; }
 .check-sm { font-size: 13px; margin-top: 8px; }
 
 /* ---------- settings ---------- */

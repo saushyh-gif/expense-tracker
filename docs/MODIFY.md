@@ -14,6 +14,7 @@ npm test
 | Set a budget for a category | Same place: the budget field (monthly, SGD). Leave empty for no budget. |
 | Change the monthly budget | App: Budget > Change budget (from this month on). Or the Budgets tab: one row per month it changed (`month` as text like 2026-12, `amount`); each month uses the latest row on or before it. Budget months are calendar months. |
 | Leave a one-off out of the budget | Open it and switch on "Leave out of budget", or tick `exclude_from_budget` in the Sheet. |
+| Keep the extra a friend sent as income | Link what it pays back, then tap "Keep the rest as income" on the repayment (or set `rest_category` in the Sheet to an income category). |
 | Always put a payee in a category | Tick "Always use this category" when categorising, or More > Payee rules > Add. Patterns are case-insensitive "contains" matches; wrap in slashes for a regular expression, like `/^GRAB\*/`. Rules run top to bottom in the PayeeRules tab, so drag a row up to give it priority. |
 | Map an Apple Pay card to an account | `card_account_map` in Config: one line per card, `card words=Account`, for example `YouTrip=YouTrip`. Accounts are Spending, YouTrip and Savings; other cards go to Spending. |
 | Treat a payee as a transfer (not spending) | Inbox > **To Savings**, or open the row and switch it to Transfer, with "Always ..." ticked. Or More > Payee rules > Add and pick "Transfer to or from ...". In the Sheet: PayeeRules row with `type` = transfer and `to_account` = Savings or YouTrip. |

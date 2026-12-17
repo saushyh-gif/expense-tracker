@@ -48,7 +48,7 @@ var SEED_FX = ['USD', 'JPY', 'KRW', 'MYR', 'THB', 'EUR', 'GBP', 'AUD', 'CNY', 'H
 
 var SUMMARY_MONTHS = 12;
 // Bump when buildSummary's formulas change; the 5-minute job then rebuilds the Summary tab once.
-var SUMMARY_VERSION = 4;
+var SUMMARY_VERSION = 5;
 
 function setupSheet() {
   var ss = spreadsheet_();
@@ -171,6 +171,13 @@ function formatTransactions_(tx, cats) {
     col('to_amount').setNumberFormat('#,##0.00');
     ['wallet_currency', 'to_currency'].forEach(function (name) { col(name).setNumberFormat('@'); });
   }
+  if (h.rest_category) {
+    col('rest_category').setDataValidation(SpreadsheetApp.newDataValidation()
+      .requireValueInRange(cats.getRange('A2:A'), true)
+      .setAllowInvalid(false)
+      .setHelpText('Split repayments only: the income category for the part not linked to an expense, like Allowance.')
+      .build());
+  }
 
   var L = function (name) { return '$' + h[name].letter + '2'; };
   var all = tx.getRange(2, 1, rows, h._count);
@@ -207,9 +214,18 @@ function buildSummary() {
 
   // Transfers between your own accounts are neither spending nor income.
   var notTransfer = t.type ? ',' + T('type') + ',"<>transfer"' : '';
-  var sumifs = function (categoryCriterion, direction, col) {
+  var sumifs = function (categoryCriterion, direction, col, extra) {
     return 'SUMIFS(' + T('amount_sgd') + ',' + T('category') + ',' + categoryCriterion + ',' + T('direction') + ',"' + direction + '",' +
-      T('deleted') + ',FALSE,' + T('dup_of') + ',""' + notTransfer + ',' + T('datetime') + ',">="&' + col + '$1,' + T('datetime') + ',"<"&EDATE(' + col + '$1,1))';
+      T('deleted') + ',FALSE,' + T('dup_of') + ',""' + notTransfer + (extra || '') + ',' + T('datetime') + ',">="&' + col + '$1,' + T('datetime') + ',"<"&EDATE(' + col + '$1,1))';
+  };
+  // A Split repayment whose rest is kept as income (rest_category, for example Allowance) counts
+  // under that category instead of Split: what is linked is still subtracted there.
+  var hasRest = !!t.rest_category;
+  var incomeCell = function (categoryExpr, col, blankRow) {
+    if (!hasRest) return '=' + sumifs(categoryExpr, 'in', col) + linked('repayment', categoryExpr, col);
+    var own = sumifs(categoryExpr, 'in', col, ',' + T('rest_category') + ',""');
+    var moved = blankRow ? '' : '+' + sumifs('"Split"', 'in', col, ',' + T('rest_category') + ',' + categoryExpr);
+    return '=' + own + moved + linked('repayment', categoryExpr, col);
   };
 
   // Split repayments: an expense counts only your share (its amount minus what friends paid back,
@@ -229,7 +245,14 @@ function buildSummary() {
       '(IFERROR(' + look(L('expense_id'), 'deleted') + ',TRUE)=FALSE)',
       '(IFERROR(' + look(L('repayment_id'), 'deleted') + ',TRUE)=FALSE)',
     ];
-    if (categoryExpr) parts.push('(IFERROR(' + look(ids, 'category') + ',"#none")=' + categoryExpr + ')');
+    if (categoryExpr) {
+      var cat = 'IFERROR(' + look(ids, 'category') + ',"#none")';
+      if (side === 'repayment' && hasRest) {
+        var rest = 'IFERROR(' + look(ids, 'rest_category') + ',"")';
+        cat = 'IF(' + rest + '<>"",' + rest + ',' + cat + ')';
+      }
+      parts.push('(' + cat + '=' + categoryExpr + ')');
+    }
     if (onlyExcluded) parts.push('(IFERROR(' + look(ids, 'exclude_from_budget') + ',FALSE)=TRUE)');
     return '-IFERROR(SUMPRODUCT(ARRAYFORMULA(' + parts.join('*') + ')),0)';
   };
@@ -245,12 +268,12 @@ function buildSummary() {
   var catRow = function (name, direction) {
     var r = rows.length + 1;
     var line = [name];
-    monthCols.forEach(function (col) { line.push('=' + sumifs('$A' + r, direction, col) + linked(direction === 'out' ? 'expense' : 'repayment', '$A' + r, col)); });
+    monthCols.forEach(function (col) { line.push(direction === 'in' ? incomeCell('$A' + r, col, false) : '=' + sumifs('$A' + r, direction, col) + linked('expense', '$A' + r, col)); });
     rows.push(line);
   };
   var blankCatRow = function (label, direction) {
     var line = [label];
-    monthCols.forEach(function (col) { line.push('=' + sumifs('""', direction, col) + linked(direction === 'out' ? 'expense' : 'repayment', '""', col)); });
+    monthCols.forEach(function (col) { line.push(direction === 'in' ? incomeCell('""', col, true) : '=' + sumifs('""', direction, col) + linked('expense', '""', col)); });
     rows.push(line);
   };
   var totalRow = function (label, from, to) {
@@ -324,6 +347,8 @@ function ensureSummaryCurrent_(cfg) {
   if (from >= SUMMARY_VERSION) return false;
   // Version 4 (charts) adds the Grab category once, if you do not have it yet.
   if (from < 4) addCategoryIfMissing_('Grab', 'expense', '#0f9d9a');
+  // Version 5 adds the rest_category column (appended at the end, nothing moves).
+  if (from < 5) ensureTab_(TABS.tx, TX_HEADERS);
   buildSummary();
   return true;
 }

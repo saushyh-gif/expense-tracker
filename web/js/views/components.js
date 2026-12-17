@@ -4,7 +4,7 @@ import { escapeHtml, txMoney, timeLabel, sourceLabel, money, shortDate } from '.
 import { catColour } from '../charts.js';
 import { categoryByName, splitIdx } from '../store.js';
 import { isTransfer } from '../stats.js';
-import { transferLabel, isSplitExpense, isSplitRepayment, sgdValue } from '../money.js';
+import { transferLabel, isSplitExpense, isSplitRepayment, sgdValue, restCategory } from '../money.js';
 
 /** A transfer between your own accounts: no category, no sign, shows where it went. */
 function transferRow(t, showDate) {
@@ -42,7 +42,9 @@ export function txRow(t, { showDate = false } = {}) {
   const splitBar = back && full ? `<span class="split-bar" aria-hidden="true"><i style="width:${Math.min(100, Math.round((back / full) * 100))}%"></i></span>` : '';
   const badges = [
     back ? `<span class="badge badge-split">Split, ${escapeHtml(money(back))} back</span>` : '',
-    isSplitRepayment(t) && full !== null ? (linked >= full - 0.004 ? '<span class="badge badge-split">Linked</span>' : '<span class="badge badge-warn">Needs linking</span>') : '',
+    isSplitRepayment(t) && full !== null ? (linked >= full - 0.004 ? '<span class="badge badge-split">Linked</span>'
+      : restCategory(t) ? `<span class="badge badge-split">${linked ? 'Linked, rest ' : ''}${escapeHtml(restCategory(t))}</span>`
+      : '<span class="badge badge-warn">Needs linking</span>') : '',
     t.exclude_from_budget === true ? '<span class="badge badge-excl">Not in budget</span>' : '',
     t._pending ? '<span class="badge">Not synced</span>' : '',
     t.dup_of ? '<span class="badge badge-warn">Duplicate?</span>' : '',

@@ -4,6 +4,7 @@ const { test, describe, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const vm = require('node:vm');
 const { makeGas } = require('./helpers/gas');
 
 function env() {
@@ -142,6 +143,85 @@ describe('edits that no longer fit the links', () => {
   });
 });
 
+describe('keeping the rest of a repayment as income (server)', () => {
+  let gas;
+  beforeEach(() => { gas = env(); });
+  const row = (id) => gas.sheet('Transactions').objects().find((r) => r.id === id);
+  // A Sheet set up before the column existed.
+  const oldSheet = () => {
+    const g = makeGas();
+    vm.runInContext("TX_HEADERS.splice(TX_HEADERS.indexOf('rest_category'), 1)", g.context);
+    g.call('setupSheet');
+    vm.runInContext("TX_HEADERS.push('rest_category')", g.context);
+    return g;
+  };
+  const headersOf = (g) => { const tab = g.sheet('Transactions'); return tab.getRange(1, 1, 1, tab.getLastColumn()).getValues()[0]; };
+
+  test('Mum sends S$100 for a S$95.20 dinner: the S$4.80 rest is kept as Allowance', () => {
+    const e = dinner(gas, 95.2);
+    const r = repay(gas, 100, 'MUM');
+    link(gas, r, e, 95.2);
+    const res = gas.call('apiUpdate_', { id: r.id, patch: { rest_category: 'Allowance' } });
+    assert.equal(res.tx.rest_category, 'Allowance');
+    assert.equal(row(r.id).rest_category, 'Allowance');
+    assert.equal(row(r.id).amount, 100, 'the amount and the link are untouched');
+    assert.equal(gas.call('readSplitLinks').length, 1);
+    assert.equal(row(r.id).user_edited, true, 'protected from automated changes');
+    gas.call('apiUpdate_', { id: r.id, patch: { rest_category: '' } });
+    assert.equal(row(r.id).rest_category, '', 'undo puts it back in Needs linking');
+  });
+
+  test('only an income category other than Split', () => {
+    const r = repay(gas, 100);
+    assert.throws(() => gas.call('apiUpdate_', { id: r.id, patch: { rest_category: 'Food' } }), /income category other than Split/);
+    assert.throws(() => gas.call('apiUpdate_', { id: r.id, patch: { rest_category: 'Split' } }), /income category other than Split/);
+    assert.throws(() => gas.call('apiUpdate_', { id: r.id, patch: { rest_category: 'Nope' } }), /income category other than Split/);
+  });
+
+  test('cleared when the row stops being a Split repayment', () => {
+    const r = repay(gas, 100);
+    gas.call('apiUpdate_', { id: r.id, patch: { rest_category: 'Allowance' } });
+    gas.call('apiUpdate_', { id: r.id, patch: { category: 'Allowance' } });
+    assert.equal(row(r.id).rest_category, '');
+    const e = dinner(gas, 20);
+    gas.call('apiUpdate_', { id: e.id, patch: { rest_category: 'Allowance' } });
+    assert.equal(row(e.id).rest_category, '', 'never on an expense');
+  });
+
+  test('a Sheet without the column gets it on the first save, appended at the end', () => {
+    gas = oldSheet();
+    assert.equal(headersOf(gas).indexOf('rest_category'), -1);
+    const r = repay(gas, 100);
+    gas.call('apiUpdate_', { id: r.id, patch: { rest_category: 'Allowance' } });
+    assert.equal(headersOf(gas)[headersOf(gas).length - 1], 'rest_category');
+    assert.equal(row(r.id).rest_category, 'Allowance');
+  });
+
+  test('Summary: the rest counts under its category, and the Split row leaves it out', () => {
+    gas.call('buildSummary');
+    const rows = gas.sheet('Summary').getDataRange().getValues();
+    const allowance = rows.filter((r) => r[0] === 'Allowance').pop()[1];
+    const L = vm.runInContext('headerMap_(tab_(TABS.tx)).rest_category.letter', gas.context);
+    const R = `Transactions!$${L}:$${L}`;
+    assert.ok(allowance.includes(`SUMIFS(Transactions!$Q:$Q,Transactions!$G:$G,"Split"`), 'adds Split repayments kept as Allowance');
+    assert.ok(allowance.includes(`${R},$A`), 'matched by rest_category');
+    assert.ok(allowance.includes('IF(IFERROR(VLOOKUP(SplitLinks!$C$2:$C'), 'their links come off by the kept category');
+    const split = rows.filter((r) => r[0] === 'Split').pop()[1];
+    assert.ok(split.includes(`${R},""`), 'the Split row counts only repayments not kept');
+    const food = rows.find((r) => r[0] === 'Food')[1];
+    assert.ok(!food.includes(R), 'spending rows are unchanged');
+  });
+
+  test('the version 5 upgrade adds the column to an older Sheet', () => {
+    gas = oldSheet();
+    gas.call('setConfigValue', 'summary_version', 4);
+    assert.equal(gas.call('ensureSummaryCurrent_', gas.call('readConfig')), true);
+    assert.equal(headersOf(gas)[headersOf(gas).length - 1], 'rest_category');
+    const allowance = gas.sheet('Summary').getDataRange().getValues().filter((r) => r[0] === 'Allowance').pop()[1];
+    assert.ok(allowance.includes('"Split"'), 'the rebuilt Summary uses the new column');
+  });
+});
+
 describe('web: your share', () => {
   let m;
   let stats;
@@ -175,6 +255,17 @@ describe('web: your share', () => {
     assert.equal(m.unlinkedOf(txs[3], idx), 10);
     assert.equal(m.effectiveSgd(txs[3], idx), 10);
     assert.deepEqual(m.needsLinking(txs, idx).map((t) => t.id), ['r3']);
+  });
+
+  test('a repayment whose rest is kept as income leaves Needs linking but still counts as income', () => {
+    const { txs, links } = data();
+    txs[3].rest_category = 'Allowance';
+    const idx = m.splitIndex(txs, links);
+    assert.deepEqual(m.needsLinking(txs, idx).map((t) => t.id), []);
+    assert.equal(m.restCategory(txs[3]), 'Allowance');
+    assert.equal(m.unlinkedOf(txs[3], idx), 10);
+    assert.equal(stats.summarize(txs, '2026-12-01', '2027-01-01', idx).income, 10);
+    assert.equal(m.restCategory({ ...txs[3], category: 'Food', type: 'expense', direction: 'out' }), '', 'only on Split repayments');
   });
 
   test('spending is counted in the expense month; repayments only for their unlinked part', () => {

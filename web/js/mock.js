@@ -23,7 +23,7 @@ function seed() {
     id: `tx_demo${++n}`, datetime: isoDaysAgo(days, hh, mm), amount, currency: 'SGD', direction, counterparty, category, source,
     account_last4: '0000', ref: '', dedupe_key: '', notes: '', user_edited: false, deleted: false, created_at: '', updated_at: '',
     amount_sgd: amount, dup_of: '', type: direction === 'in' ? 'income' : 'expense', account: 'Spending', wallet_currency: extra.currency || 'SGD',
-    to_account: '', to_currency: '', to_amount: '', exclude_from_budget: false, ...extra,
+    to_account: '', to_currency: '', to_amount: '', exclude_from_budget: false, rest_category: '', ...extra,
   });
   const transactions = [
     tx(0, 12, 41, 4.5, 'out', 'KOPI CORNER', 'Food', 'dbs_nets'),
@@ -191,6 +191,7 @@ export async function mockApi(action, p) {
       t.amount = Math.abs(Number(t.amount));
       if (t.type === 'transfer') { t.category = ''; if (t.to_amount === '' || t.to_amount === undefined) t.to_amount = t.amount; }
       else { t.to_account = ''; t.to_currency = ''; t.to_amount = ''; t.direction = t.type === 'income' ? 'in' : 'out'; }
+      if (!(t.type === 'income' && t.category === 'Split')) t.rest_category = '';
       if (t.currency === 'SGD') t.amount_sgd = t.amount;
       // Split links must still fit (the demo removes them all when trimming).
       const mine = db.splitLinks.filter((l) => l.expense_id === t.id || l.repayment_id === t.id);
